@@ -7,12 +7,14 @@
     /state   ขอแชต ค่าไฟ และสถานะ (หน้าเว็บขอมาทุก 1 วินาที)
     /ask     ส่งประโยคที่พิมพ์มา รับไว้แล้วตอบทันทีว่าได้รับ พอ AI คิดเสร็จคำตอบจะไปอยู่ใน /state
     /button  กดปุ่มบนหน้าเว็บ
+    /plugs   บันทึกว่าปลั๊กไหนเสียบอะไร
 
 ข้อมูลที่เกิดจากการใช้งานอยู่ในโฟลเดอร์ saved ทั้งหมด (chat.csv แชต, power.csv ค่าไฟ, daily.csv ยอดรวมรายวัน) ย้ายเครื่องก็ยกไปทั้งโฟลเดอร์
 """
 import csv
 import json
 import os
+import re
 import threading
 import time
 import webbrowser
@@ -31,7 +33,7 @@ PORT = 8000
 GRAPH_MIN = 5           # กราฟย้อนหลังกี่นาที
 CHAT_FILE = "saved/chat.csv"
 KEEP_CHAT = 100         # หน้าเว็บแสดงแชตล่าสุดกี่ข้อความ (ในไฟล์เก็บครบทุกข้อความ)
-MAX_LETTER = 500        # รับข้อความยาวสุดกี่ตัวอักษร
+MAX_LETTER = 1000       # รับข้อความยาวสุดกี่ตัวอักษร
 STUCK_WATT = 4          # ปุ่มจำลองของติดขัด: กินไฟเพิ่มกี่วัตต์
 OVER_WATT = 9           # ปุ่มจำลองไฟเกิน: กินไฟเพิ่มกี่วัตต์ (เกินลิมิต บอร์ดจะตัดเอง)
 
@@ -41,6 +43,7 @@ chat = []                       # ข้อความในแชต ทุก
 chat_count = 0                  # ข้อความทั้งหมดกี่อันแล้ว ใช้เป็นเลขประจำข้อความ
 chat_busy = threading.Lock()    # เขียนแชตทีละข้อความ กันเขียนทับกัน
 ai_busy = threading.Lock()      # AI ตอบได้ทีละคน คนอื่นต้องรอคิว
+plugs = (board.load_plugs() + [{"name": "", "other": "", "watt": 0}] * board.PLUGS)[:board.PLUGS]       # ที่ผู้ใช้กรอกไว้ในหน้าเว็บ
 thinking = 0                    # มีกี่คำถามที่ AI ยังตอบไม่เสร็จ
 
 
@@ -126,15 +129,52 @@ def get_state():
         left = 0
         if board.on[d]:                 # None = เปิดค้าง ไม่ได้ตั้งเวลา
             left = None if board.off_at[d] == board.NEVER else round(board.off_at[d] - board.clock())
-        devices.append({"name": board.DEVICES[d]["name"], "on": board.on[d], "left": left})
+        devices.append({"plug": board.DEVICES[d]["plug"], "name": board.DEVICES[d]["name"], "on": board.on[d], "left": left})
     start = time.time() - GRAPH_MIN * 60
     graph = [[round(r[0]), r[1]] for r in power_log.rows if r[0] > start]
-    return {"now": now, "devices": devices, "graph": graph, "limit": board.LIMIT_WATT, "minutes": GRAPH_MIN,
+    return {"now": now, "devices": devices, "plugs": plugs, "graph": graph, "limit": board.LIMIT_WATT, "minutes": GRAPH_MIN,
             "summary": power_log.summary(GRAPH_MIN, 5), "chat": chat, "thinking": thinking > 0}
 
 
+def save_plugs(text):
+    """รับชื่อปลั๊กที่ผู้ใช้กรอกมา คืนข้อความบอกว่าผิดตรงไหน ถ้าบันทึกได้คืนค่าว่าง"""
+    global plugs
+    try:
+        new = [{"name": " ".join(str(p["name"]).split()), "other": " ".join(str(p["other"]).split()),
+                "watt": float(p["watt"] or 0)} for p in json.loads(text)]
+    except (ValueError, KeyError, TypeError):
+        return "จำนวนวัตต์ต้องเป็นตัวเลข"
+    if len(new) != board.PLUGS:
+        return f"ต้องส่งมาครบ {board.PLUGS} ปลั๊ก"
+    for i, p in enumerate(new):
+        plug = "ปลั๊ก " + "ABCDEFGH"[i]
+        if p["name"] == "":
+            continue
+        if not re.fullmatch(r"[ก-๙a-zA-Z0-9 ]{2,20}", p["name"]) or not re.fullmatch(r"[ก-๙a-zA-Z0-9 ,]{0,40}", p["other"]):
+            return plug + ": ชื่อใช้ได้แค่ตัวอักษรกับตัวเลข 2 - 20 ตัว"
+        if re.search("เปิด|ปิด|ทุกอย่าง|ทั้งหมด|ปลั๊ก", p["name"] + p["other"]):
+            return plug + ": ชื่อห้ามมีคำว่า เปิด ปิด ทุกอย่าง ทั้งหมด ปลั๊ก เพราะ AI จะสับสนกับคำสั่ง"
+        if not 0 <= p["watt"] <= board.LIMIT_WATT:
+            return plug + f": กินไฟได้ไม่เกิน {board.LIMIT_WATT:.0f} วัตต์ มากกว่านี้บอร์ดจะตัดไฟ"
+    names = [w.strip().lower() for p in new if p["name"] for w in [p["name"], *p["other"].split(",")] if w.strip()]
+    if len(set(names)) < len(names):
+        return "มีชื่อซ้ำกัน ตั้งให้ต่างกันนิดนึง เช่น พัดลมเล็ก กับ พัดลมใหญ่"
+    if not ai_busy.acquire(blocking=False):
+        return "AI กำลังตอบอยู่ รอให้ตอบเสร็จแล้วกดใหม่"
+    try:
+        jarvis.set_plugs(new)
+        board.save_plugs(new)
+        plugs = new
+        power_log.plugs_since = time.time()
+    finally:
+        ai_busy.release()
+    now = " ".join(f"ปลั๊ก {d['plug']} = {d['name']}" for d in board.DEVICES.values()) or "ทุกปลั๊กว่าง"
+    say("ai", f"รับทราบครับเจ้านาย ตอนนี้ {now}")
+    return ""
+
+
 def press(button):
-    if button in ("stuck", "over") and not any(board.on.values()):
+    if button in ("stuck", "over") and not any(board.on[d] for d in board.DEVICES):
         say("ai", "ตอนนี้ไม่มีอะไรเปิดอยู่ครับเจ้านาย เลยยังไม่เห็นอาการ ลองเปิดอะไรสักอย่างก่อน")
     if button == "stuck":
         board.extra_watt = STUCK_WATT
@@ -176,6 +216,9 @@ class Web(BaseHTTPRequestHandler):
             threading.Thread(target=ask, args=(text,), daemon=True).start()
         elif self.path == "/button":
             press(text)
+        elif self.path == "/plugs":
+            self.send(json.dumps({"error": save_plugs(text)}, ensure_ascii=False), "application/json")
+            return
         self.send("{}", "application/json")
 
     def log_message(self, *args):
@@ -186,9 +229,14 @@ if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Web)      # เปิดได้เฉพาะเครื่องนี้ ถ้าจะเปิดจากนอกบ้านใช้ start_online.bat
     load_chat()
     power_log.load_saved()
+    if os.path.exists(board.PLUG_FILE):
+        power_log.plugs_since = os.path.getmtime(board.PLUG_FILE)
     threading.Thread(target=save_power, daemon=True).start()
     time.sleep(1)
-    say("ai", "สวัสดีครับเจ้านาย อยากให้เปิดปิดอะไร หรืออยากรู้เรื่องค่าไฟ พิมพ์มาได้เลย")
+    if board.DEVICES:
+        say("ai", "สวัสดีครับเจ้านาย อยากให้เปิดปิดอะไร หรืออยากรู้เรื่องค่าไฟ พิมพ์มาได้เลย")
+    else:
+        say("ai", "สวัสดีครับเจ้านาย ก่อนเริ่ม ช่วยกดปุ่ม ตั้งค่าปลั๊ก แล้วบอกผมหน่อยว่าปลั๊กไหนเสียบอะไร")
     print(f"เปิดหน้าเว็บที่ http://127.0.0.1:{PORT}  (กด Ctrl+C เพื่อปิด)")
     webbrowser.open(f"http://127.0.0.1:{PORT}")
     try:

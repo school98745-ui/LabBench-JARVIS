@@ -8,7 +8,7 @@ import os
 import time
 from datetime import datetime, timedelta
 
-from board import DEVICES, LIMIT_WATT
+from board import KNOWN, LIMIT_WATT, info
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
@@ -20,6 +20,7 @@ PROBLEM_SEC = 5         # ผิดปกติติดกันกี่วิ
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
 rows = []               # แต่ละแถวคือ (เวลา, วัตต์, ช่องที่เปิดอยู่)
+plugs_since = 0         # ผู้ใช้เปลี่ยนของที่เสียบล่าสุดเมื่อไร
 daily = {}              # ยอดรวมรายวัน {("2026-12-29", "fan"): [เปิดกี่วินาที, กี่วัตต์ชั่วโมง]}
 
 
@@ -64,11 +65,11 @@ def load_saved():
 def add_daily(day, watt, devices):
     """บวกการใช้ไฟ 1 วินาทีเข้ายอดของวันนั้น"""
     # มีมิเตอร์ตัวเดียววัดไฟรวม ถ้าเปิดหลายตัวจึงต้องแบ่งตามวัตต์ปกติของแต่ละตัว (เป็นค่าประมาณ)
-    should = sum(DEVICES[d]["watt"] for d in devices)
+    should = sum(info(d)["watt"] for d in devices) or 1
     for d in devices:
         total = daily.setdefault((day, d), [0, 0])
         total[0] += 1
-        total[1] += watt * DEVICES[d]["watt"] / should / 3600
+        total[1] += watt * info(d)["watt"] / should / 3600
 
 
 def save_daily(path):
@@ -95,11 +96,11 @@ def period_summary(period):
     this, before = want[:days], want[days:]             # ช่วงที่ถาม กับช่วงก่อนหน้าที่ยาวเท่ากัน ไว้เทียบ
 
     devices = []
-    for d in DEVICES:
+    for d in in_order(d for day, d in daily):              # รวมของที่เคยเสียบแต่ถอดไปแล้วด้วย
         part = [daily[(day, d)] for day in this if (day, d) in daily]
         sec, wh = sum(p[0] for p in part), sum(p[1] for p in part)
         if sec > 0:
-            devices.append({"name": DEVICES[d]["name"], "hours": round(sec / 3600, 1), "wh": round(wh, 1),
+            devices.append({"name": info(d)["name"], "hours": round(sec / 3600, 1), "wh": round(wh, 1),
                             "watt": round(wh / sec * 3600, 1), "amp": round(wh / sec * 3600 / VOLT, 2)})
     devices.sort(key=lambda x: x["wh"], reverse=True)
     total = sum(x["wh"] for x in devices)
@@ -116,19 +117,27 @@ def period_summary(period):
     return result
 
 
+def in_order(devices):
+    """ตัดชื่อซ้ำออก แล้วเรียงของที่รู้จักไว้ก่อน"""
+    found = list(dict.fromkeys(devices))
+    return [d for d in KNOWN if d in found] + [d for d in found if d not in KNOWN]
+
+
 def thai_time(t):
     return datetime.fromtimestamp(t).strftime("%H:%M:%S")
 
 
 def thai_names(devices):
-    return " กับ ".join(DEVICES[d]["name"] for d in devices)
+    return " กับ ".join(info(d)["name"] for d in devices)
 
 
 def judge(watt, devices):
     """เทียบไฟที่วัดได้กับไฟที่ควรกิน คืนชื่ออาการ ถ้าปกติคืนค่าว่าง"""
-    should = sum(DEVICES[d]["watt"] for d in devices)
+    should = sum(info(d)["watt"] for d in devices)
     if watt > LIMIT_WATT:
         return "over"
+    if any(info(d)["watt"] == 0 for d in devices):         # ของที่ถอดไปแล้ว ไม่รู้ว่าปกติกินเท่าไร
+        return ""
     if devices and watt > should * 1.5:
         return "too_much"
     if devices and watt < should * 0.5:
@@ -150,6 +159,8 @@ def find_problems(part):
                 "too_little": f"{names}เปิดอยู่แต่แทบไม่กินไฟ สายอาจหลุดหรืออุปกรณ์เสีย",
                 "leak": "ปิดหมดแล้วแต่ยังมีไฟไหล อาจมีไฟรั่วหรือรีเลย์ค้าง"}
         kind = judge(watt, devices)
+        if t < plugs_since and kind != "over":          # ก่อนเปลี่ยนของที่เสียบ เอาค่าปกติตอนนี้ไปเทียบไม่ได้
+            kind = ""
         now = text[kind]
         count = count + 1 if now == last else 1
         last = now
@@ -178,10 +189,10 @@ def summary(minutes, over_watt):
     peak = part[watts.index(max(watts))]
     energy = sum(watts) / 3600          # จดทุก 1 วินาที จึงหาร 3600 ให้เป็นวัตต์ชั่วโมง
     on_minutes = {}
-    for d in DEVICES:
+    for d in in_order(d for r in part for d in r[2]):
         sec = sum(1 for r in part if d in r[2])
         if sec > 0:
-            on_minutes[DEVICES[d]["name"]] = round(sec / 60, 1)
+            on_minutes[info(d)["name"]] = round(sec / 60, 1)
 
     return {"span": f"{minutes} นาทีล่าสุด",
             "avg_w": round(sum(watts) / len(watts), 2),

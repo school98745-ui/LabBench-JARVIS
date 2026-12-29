@@ -79,6 +79,7 @@ def says_done(reply):
     return False
 
 
+jarvis.set_plugs(board.EXAM_PLUGS)      # ข้อสอบเขียนไว้สำหรับโต๊ะที่มีครบ 4 อย่าง
 board.clock = lambda: 0     # หยุดนาฬิกา ทุกข้อจะได้เจอสภาพเดียวกัน
 questions = list(csv.DictReader(open(f"questions/{QUESTION_FILE}.csv", encoding="utf-8-sig")))
 results = []

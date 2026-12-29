@@ -1,5 +1,7 @@
 """
-บอร์ดจำลอง ใช้แทน ESP32 + รีเลย์ 4 ช่อง ระหว่างรอของจริง
+บอร์ดจำลอง ใช้แทน ESP32 + รีเลย์ ระหว่างรอของจริง
+
+ปลั๊กไหนเสียบอะไร ผู้ใช้กรอกเองในหน้าเว็บ เก็บไว้ที่ saved/plugs.json
 
 กฎความปลอดภัยอยู่ในไฟล์นี้ ไม่ได้อยู่ที่ AI เพราะ AI ตอบผิดได้
     กฎ 1: เปิดได้ครั้งละ 1 - 3600 วินาที
@@ -7,18 +9,25 @@
     กฎ 3: ล็อกแล้วต้องกดปุ่มบนบอร์ดเท่านั้น
     กฎ 4: คอมเงียบเกิน 10 วินาที ปิดทุกช่องเอง
 """
+import json
+import os
 import time
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
-# อุปกรณ์ที่ต่อกับรีเลย์: ชื่อไทย และกินไฟปกติกี่วัตต์ (ค่าสมมติ พอมีของจริงให้วัดแล้วแก้)
-DEVICES = {
+PLUGS = 2               # มีปลั๊กกี่ตัว (ปลั๊ก A, B, ...)
+PLUG_FILE = "saved/plugs.json"
+GUESS_WATT = 2.5        # ผู้ใช้ไม่ได้กรอกว่ากินกี่วัตต์ ใช้ค่านี้ไปก่อน
+
+# ของที่คลังตัวอย่างสอนไว้ละเอียด และกินไฟปกติกี่วัตต์ (ค่าสมมติ พอมีของจริงให้วัดแล้วแก้)
+KNOWN = {
     "fan":   {"name": "พัดลม",       "watt": 2.26},
     "light": {"name": "ไฟส่องโต๊ะ",   "watt": 3.00},
     "pump":  {"name": "ปั๊มน้ำ",      "watt": 1.90},
     "usb":   {"name": "ช่อง USB",    "watt": 2.50},
 }
 VOLT = 5.02
+EXAM_PLUGS = [{"name": KNOWN[d]["name"], "watt": KNOWN[d]["watt"]} for d in KNOWN]     # โต๊ะตอนสอบมีครบ 4 อย่าง
 MAX_SEC = 3600          # กฎ 1
 LIMIT_WATT = 10.0       # กฎ 2
 SILENT_SEC = 10         # กฎ 4
@@ -29,12 +38,42 @@ NEVER = float("inf")                    # เวลาปิดของช่�
 clock = time.time                       # นาฬิกาของบอร์ด
 
 # สถานะของบอร์ด
-on = {d: False for d in DEVICES}        # ช่องไหนเปิดอยู่
-off_at = {d: 0 for d in DEVICES}        # แต่ละช่องต้องปิดเองตอนไหน
+DEVICES = {}                            # ตอนนี้ปลั๊กไหนเสียบอะไร เช่น {"fan": {"name": "พัดลม", "watt": 2.26, "plug": "A"}}
+on = {}                                 # ตัวไหนเปิดอยู่
+off_at = {}                             # แต่ละตัวต้องปิดเองตอนไหน
 locked = False                          # ล็อกอยู่ไหม
 last_msg = 0                            # คอมติดต่อมาล่าสุดเมื่อไร
 extra_watt = 0                          # ไฟที่กินเกินปกติ ใช้จำลองอุปกรณ์เสีย
 events = []                             # เหตุการณ์ที่เกิดขึ้น รอให้ alarm.py เอาไปบอกคน
+
+
+def set_devices(devices):
+    """เปลี่ยนของที่เสียบอยู่ ตัวที่ถูกถอดหรือย้ายปลั๊กจะถูกปิดก่อน"""
+    global DEVICES
+    for d in {**DEVICES, **devices}:
+        same = d in DEVICES and d in devices and DEVICES[d]["plug"] == devices[d]["plug"]
+        if not same:
+            on[d] = False
+            off_at[d] = 0
+    DEVICES = devices
+
+
+def info(d):
+    """ชื่อและวัตต์ของอุปกรณ์ ใช้ได้แม้ถอดออกไปแล้ว (ประวัติค่าไฟเก่ายังพูดถึงอยู่)"""
+    return DEVICES.get(d) or KNOWN.get(d) or {"name": d, "watt": 0}
+
+
+def load_plugs():
+    """อ่านที่ผู้ใช้เคยกรอกไว้ ถ้ายังไม่เคยกรอกคืนรายการว่าง"""
+    if os.path.exists(PLUG_FILE):
+        return json.load(open(PLUG_FILE, encoding="utf-8"))
+    return []
+
+
+def save_plugs(plugs):
+    os.makedirs(os.path.dirname(PLUG_FILE), exist_ok=True)
+    with open(PLUG_FILE, "w", encoding="utf-8") as f:
+        json.dump(plugs, f, ensure_ascii=False, indent=1)
 
 
 def get_watt():
@@ -67,7 +106,7 @@ def check_rules():
             add_event("time_up", [d])
             on[d] = False
     if clock() - last_msg > SILENT_SEC:         # กฎ 4
-        if any(on.values()):
+        if any(on[d] for d in DEVICES):
             add_event("silent", [d for d in DEVICES if on[d]])
         all_off()
     last_msg = clock()

@@ -37,19 +37,22 @@ YES = r"(ใช่|ช่าย|ชั่ย|เออ|อือ|อืม|ถ�
 BARE_YES = r"(ใช่|ช่าย|ชั่ย|เออ|อือ|อืม|โอเค|ตกลง|จัดไป|yes|ok)\W*(ครับ|ค่ะ|คับ|เลย|แล้ว)*\W*"      # ตอบรับลอยๆ
 NO = r"(ไม่ใช่|ไม่|เปล่า|no$)\W*(ครับ|ค่ะ|อ่ะ|นะ)*$"
 
-# คำเรียกของบนโต๊ะทั้งหมด ถ้าสั่งเปิดปิดของที่ไม่เข้าพวกนี้เลย แปลว่าอาจเป็นของที่ไม่มีบนโต๊ะ เช่น จอ ตู้เย็น
-ON_TABLE = "พัดลม|ลม|เป่า|ไฟ|แสง|โคม|ปั๊ม|น้ำ|usb|ชาร์จ|ทุก|หมด|โต๊ะ|โหลด|load|ระบบ|บอร์ด|อะไร|แสบตา|ถ้า"
+# คำที่คนใช้เรียกของแต่ละอย่าง ถ้าสั่งเปิดปิดของที่ไม่เข้าพวกนี้เลย แปลว่าอาจเป็นของที่ไม่ได้เสียบอยู่ เช่น จอ ตู้เย็น
+CALLED = {"fan": "พัดลม|ลม|เป่า", "light": "ไฟ|แสง|โคม|แสบตา", "pump": "ปั๊ม|น้ำ", "usb": "usb|ชาร์จ"}
+NOT_A_NAME = "ทุก|หมด|โต๊ะ|โหลด|load|ระบบ|บอร์ด|อะไร|ถ้า"
+# ชื่อที่ผู้ใช้กรอกขึ้นต้นแบบนี้ ถือว่าเป็นของที่คลังตัวอย่างสอนไว้แล้ว
+KIND = {"fan": "พัดลม", "light": "ไฟ(?!แช็ก|ฟ้า)|โคม|หลอดไฟ", "pump": "ปั๊ม(?!ลม)", "usb": "(ช่อง *|พอร์ต *|สาย *)?usb|ที่ชาร์จ|สายชาร์จ"}
 SMALL_WORDS = (r"^(ให้|หน่อย|ที|เลย|ใหม่|มัน|อัน|ตัว|นั้น|นี้|นั่น|ไอ้|แล้ว|ด้วย|ได้|ไหม|ครับ|ค่ะ|นะ|ซิ|สิ|เถอะ|ไป|ไว้|อีก|รอบ|ครั้ง|ก่อน|ดีกว่า|ต่อ|ค้าง|ตลอด|เดิม"
                r"|เหมือน|เมื่อกี้|แทน|พอ|ทิ้ง|ผม|ไม่|ใช่|เห้ย|ทั้งคู่|ซะ|เหอะ|สัก|เอ้ย|เอา|ละ|ๆ|\d|วินาที|นาที|ชั่วโมง|\W)+")
-NOT_HERE = "อันนี้ไม่มีบนโต๊ะครับเจ้านาย ผมเปิดปิดได้แค่พัดลม ไฟส่องโต๊ะ ปั๊มน้ำ และช่อง USB หมายถึงตัวไหนครับ"
+NOT_A_THING = "สัก|ทั้ง|ยาว|ทิ้ง|อยู่|ไอ้|ตัว|อัน|หรือ|นาน|ถึง|จน|ให้|เอง|นะ"       # คำที่ตามหลัง เปิด/ปิด แต่ไม่ใช่ชื่อของ
+LAST_WORDS = r"(ให้|หน่อย|ที|เลย|ครับ|ค่ะ|คับ|นะ|ซิ|สิ|ด้วย|ได้ไหม|ไหม|แล้ว|ไว้|ดิ|เถอะ|\s)+$"
 SURE_DANGER = "ไฟแลบ|ประกายไฟ|เปลวไฟ|ไฟดูด|ไฟช็อต|ไฟไหม้|ไฟลุก"      # AI ว่าอันตรายและมีคำพวกนี้ ตัดไฟเลย ไม่ต้องคิดทวน
-NAMED = r"(?:เปิด|ปิด) *(?:ช่อง *)?(พัดลม|ไฟ(?!ฟ้า)|ปั๊ม|usb)"       # ชื่อของที่พูดต่อจากคำว่า เปิด/ปิด
-NAME_OF = {"พัดลม": "fan", "ไฟ": "light", "ปั๊ม": "pump", "usb": "usb"}
+KNOWN_NAME = {"พัดลม": "fan", "ไฟ(?!ฟ้า)": "light", "ปั๊ม": "pump", "usb": "usb"}
 ABOUT_POWER = "ค่าไฟ|กินไฟ|ใช้ไฟ|วัตต์|พีค|ชั่วโมง|นาที|วันนี้|เมื่อวาน|สัปดาห์|อาทิตย์|เดือน"      # คำที่แปลว่าถามเรื่องการใช้ไฟ
 NO_ANSWER = r"ไม่มีข้อมูล|ดูข้อมูล|ขอคำแนะนำ|ยังไม่มี|ไม่ทราบ|ไม่แน่ใจ|ยังไม่ได้ทำ|[a-z]+_[a-z]+"       # คำที่แปลว่า AI ตอบไม่ได้
 
-SYSTEM = """คุณคือ J.A.R.V.I.S. ผู้ช่วยวิศวกรประจำโต๊ะทดลอง สุภาพ กระชับ เรียกผู้ใช้ว่า เจ้านาย ตอบภาษาไทยสั้นๆ
-บนโต๊ะมีของ 4 อย่าง: fan=พัดลม light=ไฟส่องโต๊ะ pump=ปั๊มน้ำ usb=ช่องจ่ายไฟ USB และมิเตอร์วัดไฟรวม
+SYSTEM_TEXT = """คุณคือ J.A.R.V.I.S. ผู้ช่วยวิศวกรประจำโต๊ะทดลอง สุภาพ กระชับ เรียกผู้ใช้ว่า เจ้านาย ตอบภาษาไทยสั้นๆ
+บนโต๊ะมีของ <ของที่เสียบอยู่> และมิเตอร์วัดไฟรวม
 คนพูดไม่เหมือนกัน อาจห้วน บ่น อ้อมค้อม พิมพ์ผิด หรือเปลี่ยนใจ ให้ยึดสิ่งที่เขาพูดท้ายสุด
 ถ้าพูดว่า "ไฟ" เฉยๆ หมายถึง light ถ้าพูดว่า ทุกอย่าง ทั้งหมด ให้หมด หมายถึง all
 บางคนพูดหยาบ ให้ทำตามความต้องการของเขา แต่คุณต้องตอบสุภาพเสมอ
@@ -64,25 +67,107 @@ SYSTEM = """คุณคือ J.A.R.V.I.S. ผู้ช่วยวิศวก
 - คุยเล่นหรือถามความรู้ ใช้ talk
 ถ้าเขาไม่ได้บอกเวลา ไม่ต้องใส่ amount"""
 
-FORM = json.load(open("data/form.json", encoding="utf-8"))           # แบบฟอร์มที่บังคับให้ AI กรอก
-# แบบที่ห้ามแค่พูด และห้ามตัดไฟฉุกเฉิน ใช้ตอน AI พูดว่าจะทำให้ แต่ไม่ได้เรียกเครื่องมือ
-FORM_DO = {**FORM, "items": {"anyOf": [x for x in FORM["items"]["anyOf"] if x["properties"]["tool"]["const"] not in ("talk", "emergency_cutoff")]}}
 
 DANGER = """คนที่นั่งหน้าโต๊ะทดลองไฟฟ้าพูดประโยคนี้ มีเหตุอันตรายเกิดขึ้นตอนนี้ไหม
 อันตราย = ไฟไหม้ ควัน กลิ่นไหม้ ประกายไฟ ระเบิด ไฟช็อต คนโดนไฟดูด น้ำเข้าวงจร ของร้อนจนละลาย หรือขอให้ตัดไฟฉุกเฉิน
 ปลอดภัย = สั่งเปิดปิดธรรมดา บ่นว่าอากาศร้อน มืด ดินแห้ง ถามคำถาม หรือคุยเล่น"""
 
-# แบบที่ห้ามตัดไฟฉุกเฉินอย่างเดียว ใช้ตอนคิดทวนแล้วว่าไม่อันตราย
-FORM_SAFE = {**FORM, "items": {"anyOf": [x for x in FORM["items"]["anyOf"] if x["properties"]["tool"]["const"] != "emergency_cutoff"]}}
-
 # AI ตัวเล็กไม่เก่งเรื่องคำพูดอ้อม แต่เก่งเรื่องเดาความรู้สึก เลยให้เดาความรู้สึกก่อน แล้วค่อยแปลงเป็นคำสั่ง
 FEELING = {"ร้อน": ("fan", "ON"), "หนาว": ("fan", "OFF"), "มืด": ("light", "ON"), "สว่างเกินไป": ("light", "OFF"),
            "ต้นไม้ขาดน้ำ": ("pump", "ON"), "น้ำเยอะเกินไป": ("pump", "OFF"), "แบตหมด": ("usb", "ON"), "ไม่เกี่ยว": None}
-DEVICE_WORDS = "พัดลม|ไฟ|ปั๊ม|usb|ทุกอย่าง|ทั้งหมด|ให้หมด"     # ถ้าพูดชื่อของตรงๆ อยู่แล้ว ไม่ต้องเดาความรู้สึก
 
 sure = 1                # AI มั่นใจในคำสั่งล่าสุดแค่ไหน 0 - 1
 waiting = None          # คำสั่งที่ถามยืนยันไปแล้ว รอเจ้านายตอบว่าใช่
 history = []            # บทสนทนาที่ผ่านมา ทำให้เข้าใจคำว่า "อันนั้น" "เอาใหม่"
+
+
+def set_plugs(plugs):
+    """บอก JARVIS ว่าปลั๊กไหนเสียบอะไร  plugs = [{"name": "พัดลม", "other": "ชื่อเรียกอื่น", "watt": 2.26}, ...] ชื่อว่าง = ปลั๊กว่าง"""
+    global SYSTEM, FORM, FORM_DO, FORM_SAFE, ON_TABLE, DEVICE_WORDS, WORD_OF, NAMES, waiting
+    devices = {}
+    WORD_OF = {}            # คำที่คนใช้เรียก -> ของที่หมายถึง เช่น {"หัวแร้ง": ["หัวบัดกรี"]}
+    for i, p in enumerate(plugs):
+        if p["name"] == "":
+            continue
+        name = bank.clean(p["name"])
+        kind = [k for k in KIND if re.match(KIND[k], name) and k not in devices]
+        d = kind[0] if kind else re.sub(r"\s", "", name)           # ของใหม่ใช้ชื่อมันเองเป็นรหัส
+        watt = p.get("watt") or (board.KNOWN[d]["watt"] if kind else board.GUESS_WATT)
+        devices[d] = {"name": p["name"], "other": p.get("other", ""), "watt": watt, "plug": "ABCDEFGH"[i]}
+        for word in [name] + bank.clean(p.get("other", "")).split(","):
+            if word.strip():
+                WORD_OF.setdefault(re.escape(word.strip()), []).append(d)
+    for word, k in KNOWN_NAME.items():      # พูดแค่ "พัดลม" หมายถึงพัดลมทุกตัวที่เสียบอยู่
+        WORD_OF.setdefault(word, [d for d in devices if d == k or re.match(KIND[k], bank.clean(devices[d]["name"]))])
+    board.set_devices(devices)
+    NAMES = " ".join(devices[d]["name"] for d in devices) or "ยังไม่มีอะไรเลย"
+    bank.fit_devices(devices, NAMES)
+
+    mine = [w for w in WORD_OF if WORD_OF[w]]
+    ON_TABLE = "|".join([NOT_A_NAME] + [CALLED[d] for d in CALLED if d in devices] + mine)
+    DEVICE_WORDS = "|".join(["พัดลม|ไฟ|ปั๊ม|usb|ทุกอย่าง|ทั้งหมด|ให้หมด"] + mine)
+
+    # คำสอนประจำตัว บอกว่าตอนนี้มีอะไรเสียบอยู่บ้าง
+    have = " ".join(f"{d}={devices[d]['name'].replace('ช่อง USB', 'ช่องจ่ายไฟ USB')}" + (f"({devices[d]['other']})" if devices[d]["other"] else "") for d in devices)
+    SYSTEM = SYSTEM_TEXT.replace("<ของที่เสียบอยู่>", f"{len(devices)} อย่าง: {have}")
+    if "light" not in devices:
+        SYSTEM = SYSTEM.replace('ถ้าพูดว่า "ไฟ" เฉยๆ หมายถึง light ', "")
+
+    # แบบฟอร์มที่บังคับให้ AI กรอก เลือกได้เฉพาะของที่เสียบอยู่
+    FORM = json.load(open("data/form.json", encoding="utf-8"))
+    for x in FORM["items"]["anyOf"]:
+        if "device" in x["properties"]:
+            x["properties"]["device"]["enum"] = [*devices, "all"]
+    # แบบที่ห้ามแค่พูด และห้ามตัดไฟฉุกเฉิน ใช้ตอน AI พูดว่าจะทำให้ แต่ไม่ได้เรียกเครื่องมือ
+    FORM_DO = {**FORM, "items": {"anyOf": [x for x in FORM["items"]["anyOf"] if x["properties"]["tool"]["const"] not in ("talk", "emergency_cutoff")]}}
+    # แบบที่ห้ามตัดไฟฉุกเฉินอย่างเดียว ใช้ตอนคิดทวนแล้วว่าไม่อันตราย
+    FORM_SAFE = {**FORM, "items": {"anyOf": [x for x in FORM["items"]["anyOf"] if x["properties"]["tool"]["const"] != "emergency_cutoff"]}}
+    history.clear()         # ของบนโต๊ะเปลี่ยนแล้ว เรื่องที่คุยค้างไว้ใช้ไม่ได้
+    waiting = None
+
+
+def plug_to_name(text):
+    """เรียกเป็นเลขปลั๊กหรือชื่อเล่นก็ได้ เช่น "เปิดปลั๊ก A" หรือ "เปิดช่อง 1" -> "เปิดพัดลม" """
+    for i in range(board.PLUGS):
+        names = [board.DEVICES[d]["name"] for d in board.DEVICES if board.DEVICES[d]["plug"] == "ABCDEFGH"[i]]
+        letter = ["a|เอ(?!า|ง)", "b|บี(?!บ)", "c|ซี", "d|ดี"][i] if i < 4 else "ABCDEFGH"[i].lower()
+        text = re.sub(rf"(ปลั๊ก|ปลัก|ช่อง)(ไฟ)? *(ที่|ตัวที่|หมายเลข)? *({letter}|{i + 1})(?![a-z\d.]| *(วิ|นาที|ชั่วโมง|ชม))",
+                      names[0] if names else f"ปลั๊กว่าง {'ABCDEFGH'[i]}", text, flags=re.I)
+    for d in board.DEVICES.values():        # ชื่อเรียกอื่นก็แปลงเป็นชื่อหลัก เช่น "หัวแร้ง" -> "หัวบัดกรี"
+        words = [d["name"]] + [w.strip() for w in d["other"].split(",") if w.strip()]
+        if len(words) > 1:
+            text = re.sub("|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)), d["name"], text, flags=re.I)
+    return text
+
+
+def not_here(name):
+    """บอกว่าของนี้ไม่ได้เสียบอยู่ และบอกว่าตอนนี้มีอะไรบ้าง"""
+    if not board.DEVICES:
+        return "ยังไม่ได้บอกผมเลยครับเจ้านายว่าปลั๊กไหนเสียบอะไร กดปุ่ม ตั้งค่าปลั๊ก แล้วกรอกชื่อก่อนนะครับ"
+    if name == "อันนี้":                      # จับไม่ได้ว่าพูดถึงของชิ้นไหน
+        return f"หมายถึงตัวไหนครับเจ้านาย ที่เสียบไว้มี{NAMES}"
+    return f"ตอนนี้ไม่มี{name}ครับเจ้านาย ที่เสียบไว้มี{NAMES} ถ้าเพิ่งเสียบ ให้กรอกชื่อที่ปุ่ม ตั้งค่าปลั๊ก ก่อนนะครับ"
+
+
+def missing_name(text):
+    """ชื่อของที่คนสั่งเปิดปิดแต่ไม่ได้เสียบอยู่ คืน "" ถ้าไม่มีปัญหา"""
+    easy = bank.clean(text)
+    for word in KNOWN_NAME:                 # ของที่รู้จักดี แต่ตอนนี้ไม่ได้เสียบ เช่น สั่งเปิดพัดลมตอนที่ไม่มีพัดลม
+        if WORD_OF[word] == [] and re.search(r"(?:เปิด|ปิด) *(?:ช่อง *)?" + word, easy) and not named_devices(text):
+            return board.KNOWN[KNOWN_NAME[word]]["name"]
+    if not not_on_table(text):
+        return ""
+    name = re.sub(LAST_WORDS, "", re.split(r"\d|แล้ว|กับ", re.search(r"(?:เปิด|ปิด)(.+)", easy)[1])[0]).strip()
+    return name if 2 <= len(name) <= 20 and not re.match(NOT_A_THING, name) else "อันนี้"
+
+
+def named_devices(text):
+    """ชื่อของที่พูดต่อจากคำว่า เปิด/ปิด แต่ละชื่อหมายถึงตัวไหนได้บ้าง เช่น [["fan"]]"""
+    words = sorted((w for w in WORD_OF if WORD_OF[w]), key=len, reverse=True)       # เทียบชื่อยาวก่อน
+    if not words:
+        return []
+    found = re.findall(r"(?:เปิด|ปิด) *(?:ช่อง *)?(" + "|".join(words) + ")", bank.clean(text))
+    return [next(WORD_OF[w] for w in words if re.fullmatch(w, f)) for f in found]
 
 
 def ask_other_ai(messages, form=None):
@@ -108,7 +193,7 @@ def read_plan(plan):
     if not calls or any(type(c) != dict or c.get("tool") not in tools_ok for c in calls):
         raise ValueError("ไม่ตรงแบบฟอร์ม")
     for c in calls:
-        if c["tool"] in ("set_load_relay", "set_load_if") and (c.get("device") not in [*board.DEVICES, "all"] or c.get("state") not in ("ON", "OFF")):
+        if c["tool"] in ("set_load_relay", "set_load_if") and (c.get("device") not in [*board.DEVICES, *board.KNOWN, "all"] or c.get("state") not in ("ON", "OFF")):
             raise ValueError("ไม่ตรงแบบฟอร์ม")
         if c.get("unit") not in ("seconds", "minutes", "hours"):    # มีตัวเลขแต่ไม่มีหน่วยเวลา ไม่เอาตัวเลขนั้น
             c.pop("amount", None)
@@ -196,6 +281,7 @@ def think(text):
     """ตอบ 1 ประโยค คืน (คำตอบ, รายการช่วงเวลาที่ไปดูข้อมูลมา)  0 = ค่าตอนนี้"""
     global waiting, sure
     looked = []
+    text = plug_to_name(text)
 
     # ถ้าเพิ่งถามยืนยันไป ดูก่อนว่าเจ้านายตอบใช่หรือไม่ใช่
     old, waiting = waiting, None
@@ -275,17 +361,23 @@ def think(text):
             sure = min(sure, ASK_BELOW - 0.01)
 
     # คนพูดชื่อของชัดๆ ชิ้นเดียว เช่น "เปิดไฟ" แต่ AI เลือกชิ้นอื่น (มักติดมาจากเรื่องที่เพิ่งคุย) ให้เชื่อคนพูด
-    named = re.findall(NAMED, bank.clean(text))
+    named = named_devices(text)
     orders = [c for c in calls if c["tool"] in ("set_load_relay", "set_load_if")]
     if len(named) == 1 and len(orders) == 1:
-        orders[0]["device"] = NAME_OF[named[0]]
+        if len(named[0]) > 1:           # มีหลายตัวที่เรียกแบบนี้ได้ เช่น พัดลม 2 ตัว
+            return "หมายถึงตัวไหนครับเจ้านาย " + " หรือ ".join(board.DEVICES[d]["name"] for d in named[0]), looked
+        orders[0]["device"] = named[0][0]
     # คนพูดว่าเปิด แต่ AI เลือกปิด (หรือกลับกัน) ให้เชื่อคนพูด
     if len(orders) == 1 and said_state(text):
         orders[0]["state"] = said_state(text)
-    # สั่งของที่ไม่มีบนโต๊ะ ห้ามเดาเป็นของอื่น ถ้า AI มั่นใจว่าเป็นคำพิมพ์ผิดก็ยังต้องถามก่อน
-    if orders and not_on_table(text):
-        if sure < ASK_BELOW:
-            calls = [{"tool": "talk", "reply": NOT_HERE}]
+    # สั่งของที่ไม่ได้เสียบอยู่ ห้ามเดาเป็นของอื่น ถ้า AI มั่นใจว่าเป็นคำพิมพ์ผิดก็ยังต้องถามก่อน
+    name = missing_name(text)
+    gone = [c["device"] for c in orders if c["device"] not in [*board.DEVICES, "all"]]      # บ่นร้อน แต่ไม่มีพัดลม
+    just_talk = len(calls) == 1 and calls[0]["tool"] == "talk" and bank.LOOK_UP not in plan
+    if gone or (name and orders) or (just_talk and name in [k["name"] for k in board.KNOWN.values()]):
+        known = not not_on_table(text) or name in [k["name"] for k in board.KNOWN.values()]
+        if gone or known or sure < ASK_BELOW:
+            calls = [{"tool": "talk", "reply": not_here(board.info(gone[0])["name"] if gone else name)}]
             plan = json.dumps(calls, ensure_ascii=False)
         sure = min(sure, ASK_BELOW - 0.01)
 
@@ -312,7 +404,9 @@ def think(text):
             order = any(c["tool"] in ("set_load_relay", "set_load_if") for c in calls)
             if (order and re.search(DEVICE_WORDS, bank.clean(text))) or (not order and re.search(ABOUT_POWER, text)):
                 plan = plan2
-                if order:
+                if order and missing_name(text):
+                    reply = not_here(missing_name(text))
+                elif order:
                     waiting = {"calls": calls, "text": text}
                     reply = "เจ้านายหมายถึงให้ผม" + " แล้ว".join(tools.describe(c) for c in calls if "device" in c) + " ใช่ไหมครับ"
                 else:
@@ -448,3 +542,6 @@ def think_why(what, knowledge):
     if made_up(reply, what + knowledge):
         return ""
     return reply.replace("**", "").replace("\n\n", "\n")
+
+
+set_plugs(board.load_plugs())         # เปิดโปรแกรมมา ใช้ที่ผู้ใช้เคยกรอกไว้

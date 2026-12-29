@@ -65,6 +65,25 @@
   .dev { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .dev b { display: block; }
   .dev.on { background: var(--live-soft); border-color: var(--live); }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .plain { background: var(--box); border: 1px solid var(--line); padding: 0 14px; font-size: .9375rem; }
+  .plain:hover { background: var(--soft); }
+  .dev small { color: var(--gray); font-size: .8125rem; }
+
+  /* หน้าตั้งค่าปลั๊ก */
+  dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; background: var(--box); color: var(--ink);
+           border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  dialog::backdrop { background: rgb(0 0 0 / .5); }
+  dialog form { display: block; padding: 0; border: 0; }
+  fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 16px 0 0; padding: 8px 14px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-width: 0; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { font-size: .875rem; min-width: 0; }
+  label:first-of-type { grid-column: 1 / -1; }
+  label input { width: 100%; font-size: 1rem; }
+  #plug_error { color: var(--bad); min-height: 1.6em; margin: 10px 0; }
+  .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  #plug_save { background: var(--main); color: var(--on-main); border: 0; padding: 0 20px; font-weight: 600; }
+
   #alert { border-radius: 10px; padding: 10px 12px; margin-top: 12px; background: var(--live-soft); }
   #alert.bad { background: var(--bad-soft); border: 1px solid var(--bad); }
   svg { width: 100%; height: 200px; display: block; margin-top: 8px; touch-action: pan-y; }
@@ -112,7 +131,7 @@
 
   <div id="power">
     <section class="box">
-      <h2>ตอนนี้</h2>
+      <div class="head"><h2>ตอนนี้</h2><button class="plain" id="plug_open">ตั้งค่าปลั๊ก</button></div>
       <div><span id="watt">-</span> วัตต์ <span class="gray" id="amp"></span></div>
       <div id="devices"></div>
       <div id="alert"></div>
@@ -133,6 +152,19 @@
     </details>
   </div>
 </main>
+
+<dialog id="plug_box" aria-labelledby="plug_title">
+  <form id="plug_form">
+    <h2 id="plug_title">ปลั๊กไหนเสียบอะไร</h2>
+    <span class="gray">กรอกครั้งเดียว AI จะรู้จักเฉพาะของที่กรอกไว้ ปลั๊กที่ว่างให้เว้นชื่อไว้ เปลี่ยนของที่เสียบเมื่อไหร่ค่อยมาแก้</span>
+    <div id="plug_list"></div>
+    <div id="plug_error" role="alert"></div>
+    <div class="buttons">
+      <button type="button" class="plain" id="plug_close">ยกเลิก</button>
+      <button id="plug_save">บันทึก</button>
+    </div>
+  </form>
+</dialog>
 
 <nav>
   <button data-go="chat" aria-pressed="true">คุย</button>
@@ -206,6 +238,47 @@ document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
   $("talk").scrollTop = $("talk").scrollHeight;
 });
 
+// ---------- ตั้งค่าปลั๊ก ----------
+let plug_asked = false;
+
+function add_input(parent, title, name, value, hint) {
+  const label = document.createElement("label"), input = document.createElement("input");
+  label.textContent = title;
+  Object.assign(input, { name, value, placeholder: hint, maxLength: name == "other" ? 40 : 20, autocomplete: "off" });
+  if (name == "watt") input.inputMode = "decimal";
+  label.append(input);
+  parent.append(label);
+}
+
+function open_plugs() {
+  if (!state) return;
+  $("plug_list").replaceChildren(...state.plugs.map((p, i) => {
+    const box = document.createElement("fieldset"), title = document.createElement("legend");
+    title.textContent = "ปลั๊ก " + "ABCDEFGH"[i];
+    box.append(title);
+    add_input(box, "ชื่อของที่เสียบ", "name", p.name, "เช่น พัดลม");
+    add_input(box, "ชื่อเรียกอื่น (ไม่ใส่ก็ได้)", "other", p.other, "เช่น หัวแร้ง, บัดกรี");
+    add_input(box, "กินไฟกี่วัตต์", "watt", p.watt || "", "ไม่รู้ก็เว้นว่าง");
+    return box;
+  }));
+  $("plug_error").textContent = "";
+  $("plug_box").showModal();
+}
+$("plug_open").onclick = open_plugs;
+$("plug_close").onclick = () => $("plug_box").close();
+$("plug_form").onsubmit = async e => {
+  e.preventDefault();
+  const plugs = [...document.querySelectorAll("#plug_list fieldset")].map(box =>
+    Object.fromEntries([...box.querySelectorAll("input")].map(i => [i.name, i.value.trim()])));
+  try {
+    const answer = await (await send("/plugs", JSON.stringify(plugs))).json();
+    $("plug_error").textContent = answer.error;
+    if (answer.error == "") { $("plug_box").close(); update(); }
+  } catch {
+    $("plug_error").textContent = "บันทึกไม่สำเร็จ ติดต่อโปรแกรมหลักไม่ได้";
+  }
+};
+
 // ---------- ค่าไฟ ----------
 function time_left(sec) {
   if (sec === null) return "จนกว่าจะสั่งปิด";
@@ -219,13 +292,16 @@ function show_power() {
   $("amp").textContent = now.current.toFixed(2) + " แอมป์ ที่ " + now.voltage + " โวลต์";
   $("status").textContent = (now.locked ? "บอร์ดล็อกอยู่" : on.length ? "เปิด" + on.join(" ") : "ปิดทุกอย่าง") + " | " + now.power.toFixed(2) + " วัตต์ (จำลอง)";
 
-  $("devices").replaceChildren(...state.devices.map(d => {
+  $("devices").replaceChildren(...state.plugs.map((p, i) => {
+    const plug = "ABCDEFGH"[i], d = state.devices.find(x => x.plug == plug) || { name: "ว่าง" };
+    const label = document.createElement("small");
+    label.textContent = "ปลั๊ก " + plug;
     const box = document.createElement("div"), name = document.createElement("b"), text = document.createElement("span");
     box.className = d.on ? "dev on" : "dev";
     name.textContent = d.name;
-    text.textContent = d.on ? "เปิดอยู่ " + time_left(d.left) : "ปิด";
+    text.textContent = d.on ? "เปิดอยู่ " + time_left(d.left) : d.plug ? "ปิด" : "ยังไม่ได้กรอก";
     text.className = "gray";
-    box.append(name, text);
+    box.append(label, name, text);
     return box;
   }));
 
@@ -281,6 +357,8 @@ async function update() {
   }
   show_chat();
   show_power();
+  if (!plug_asked && state.plugs.every(p => p.name == "")) open_plugs();      // เปิดครั้งแรก ให้กรอกก่อน
+  plug_asked = true;
 }
 update();
 setInterval(update, 1000);

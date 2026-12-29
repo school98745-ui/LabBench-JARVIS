@@ -12,6 +12,7 @@ import power_log
 import jarvis
 from tools import check_condition, use_tool
 
+jarvis.set_plugs(board.EXAM_PLUGS)      # เริ่มด้วยโต๊ะที่มีครบ 4 อย่าง
 now = 0
 board.clock = lambda: now       # ใช้นาฬิกาปลอม จะได้ไม่ต้องรอจริง
 
@@ -252,5 +253,42 @@ jarvis.waiting = None
 jarvis.history.clear()
 ai_sure = 0.3
 plan = '[{"tool": "set_load_relay", "device": "light", "state": "OFF"}]'
-assert "ไม่มีบนโต๊ะ" in jarvis.answer("เปิดจอ")[0] and jarvis.waiting is None
+assert "ไม่มีจอ" in jarvis.answer("เปิดจอ")[0] and jarvis.waiting is None
 print("ผ่าน: ไม่มั่นใจให้ถามก่อน")
+
+# ผู้ใช้กรอกเองว่าปลั๊กไหนเสียบอะไร JARVIS ต้องรู้จักแค่ของที่กรอก
+board.turn_on("light")
+jarvis.set_plugs([{"name": "พัดลม", "other": "", "watt": 0}, {"name": "หัวบัดกรี", "other": "หัวแร้ง", "watt": 8}])
+assert list(board.DEVICES) == ["fan", "หัวบัดกรี"] and board.DEVICES["fan"]["watt"] == 2.26
+assert not board.on["light"]                    # ตัวที่ถอดออกไปต้องปิดแล้ว
+assert jarvis.plug_to_name("เปิดหัวแร้งกับหัวบัดกรี") == "เปิดหัวบัดกรีกับหัวบัดกรี"
+ai_sure = 0.9
+for text, device in [("เปิดพัดลม", "fan"), ("เปิดหัวแร้งที", "หัวบัดกรี"), ("เปิดปลั๊ก B", "หัวบัดกรี"), ("เปิดช่อง 1", "fan")]:
+    board.press_reset()
+    jarvis.history.clear()
+    plan = '[{"tool": "set_load_relay", "device": "fan", "state": "ON"}]'
+    jarvis.answer(text)
+    assert board.read()["on"] == [device], text
+board.press_reset()
+for text, name in [("เปิดไฟ", "ไฟส่องโต๊ะ"), ("เปิดปั๊มน้ำ 5 นาที", "ปั๊มน้ำ"), ("เปิดกาต้มน้ำให้หน่อย", "กาต้มน้ำ")]:
+    jarvis.history.clear()
+    ai_sure = 0.3
+    assert "ไม่มี" + name in jarvis.answer(text)[0] and board.read()["on"] == [], text
+# ปลั๊กว่าง ของชื่อคล้ายกัน 2 ตัว และไฟรวมเกินลิมิต
+jarvis.set_plugs([{"name": "", "watt": 0}, {"name": "", "watt": 0}])
+assert "ยังไม่ได้บอกผม" in jarvis.answer("เปิดพัดลม")[0]
+jarvis.set_plugs([{"name": "พัดลมเล็ก", "watt": 2}, {"name": "พัดลมใหญ่", "watt": 9}])
+ai_sure = 0.9
+assert "ตัวไหน" in jarvis.answer("เปิดพัดลม")[0] and board.read()["on"] == []
+jarvis.answer("เปิดพัดลมใหญ่")
+assert board.read()["on"] == ["พัดลมใหญ่"]
+assert "เกินลิมิต" in jarvis.answer("เปิดพัดลมเล็ก")[0] and not board.locked
+power_log.rows.append((9, 9, ["ของที่ถอดไปแล้ว"]))      # ประวัติเก่าต้องอ่านได้ แม้ถอดของนั้นไปแล้ว
+assert power_log.judge(9, ["ของที่ถอดไปแล้ว"]) == "" and power_log.thai_names(["ของที่ถอดไปแล้ว"]) == "ของที่ถอดไปแล้ว"
+# เปลี่ยนของแล้ว ห้ามเอาค่าไฟเก่ามาเตือนว่าผิดปกติ
+old = [(100 + i, 7, ["fan"]) for i in range(6)]
+assert len(power_log.find_problems(old)) == 1
+power_log.plugs_since = 200
+assert power_log.find_problems(old) == []
+power_log.plugs_since = 0
+print("ผ่าน: ผู้ใช้กรอกชื่อปลั๊กเอง")

@@ -23,6 +23,8 @@ def set_load(args):
     device = args["device"]
     if device == "all":
         devices = list(board.DEVICES)
+        if devices == []:
+            return "ยังไม่มีอะไรเสียบอยู่เลยครับเจ้านาย กดปุ่ม ตั้งค่าปลั๊ก แล้วกรอกก่อนนะครับ"
     elif device in board.DEVICES:
         devices = [device]
     else:
@@ -46,6 +48,12 @@ def set_load(args):
     if args.get("amount") is not None:
         unit = {"seconds": 1, "minutes": 60, "hours": 3600}
         sec = int(float(args["amount"]) * unit[args["unit"]])
+
+    # เปิดแล้วไฟรวมจะเกินลิมิต บอกก่อนดีกว่าปล่อยให้บอร์ดตัดแล้วล็อก
+    will_on = set(board.read()["on"]) | set(devices)
+    total = round(sum(board.DEVICES[d]["watt"] for d in will_on), 2)
+    if total > board.LIMIT_WATT and not board.locked:
+        return f"เปิดพร้อมกันไม่ได้ครับเจ้านาย ไฟรวมจะเป็น {total} วัตต์ เกินลิมิต {board.LIMIT_WATT:.0f} วัตต์ ปิดตัวอื่นก่อนแล้วสั่งใหม่ได้เลย"
 
     for d in devices:
         result = board.turn_on(d, sec)
@@ -142,7 +150,7 @@ def use_tool(name, args, looked, text=""):
 
 def describe(call):
     """แปลงคำสั่งเป็นภาษาคน ไว้ถามยืนยัน"""
-    name = "ทุกอย่าง" if call["device"] == "all" else board.DEVICES[call["device"]]["name"]
+    name = "ทุกอย่าง" if call["device"] == "all" else board.info(call["device"])["name"]
     text = ("เปิด" if call["state"] == "ON" else "ปิด") + name
     if call["state"] == "ON" and call.get("amount") is not None:
         unit = {"seconds": "วินาที", "minutes": "นาที", "hours": "ชั่วโมง"}

@@ -5,7 +5,7 @@
 """
 import board
 import power_log
-from board import DEVICES, LIMIT_WATT
+from board import LIMIT_WATT, info
 
 # ความรู้ช่างที่ส่งให้ AI ใช้คิด เลือกข้อที่ตรงกับอาการ
 MOTOR = "เป็นมอเตอร์ ถ้าใบพัดติดหรือมีเศษอุดตันจะหมุนไม่ไหว แล้วกินไฟมากกว่าปกติหลายเท่า"
@@ -14,14 +14,16 @@ KNOWLEDGE = {"fan": "พัดลม" + MOTOR, "pump": "ปั๊มน้ำ" +
              "too_little": "เปิดอยู่แต่แทบไม่กินไฟ มักเป็นสายหลุด ไม่ได้เสียบอะไร หรืออุปกรณ์ขาด",
              "leak": "ปิดหมดแล้วยังมีไฟไหล มักเป็นหน้าสัมผัสรีเลย์ค้างหรือไฟรั่ว"}
 
+OTHER = " ถ้ากินไฟเกินปกติ อาจเป็นสายหรือขั้วต่อเริ่มลัดวงจร หรือตัวมันเองเริ่มเสีย"       # ของที่ผู้ใช้กรอกมาเอง
+
 last, count = "", 0         # อาการล่าสุด และเจอติดกันกี่วินาทีแล้ว
 
 
 def tell_event(what, watt, devices):
     """คืน (ข้อความบอกคน, ความรู้ที่ AI ต้องใช้วิเคราะห์)  ถ้าไม่ต้องวิเคราะห์ ความรู้จะว่าง"""
     names = power_log.thai_names(devices)
-    normal = round(sum(DEVICES[d]["watt"] for d in devices), 2)
-    know = " / ".join(KNOWLEDGE[d] for d in devices)
+    normal = round(sum(info(d)["watt"] for d in devices), 2)
+    know = " / ".join(KNOWLEDGE.get(d, info(d)["name"] + OTHER) for d in devices)
 
     if what == "over":
         return (f"⛔ บอร์ดตัดไฟทุกช่องแล้วครับเจ้านาย\n"

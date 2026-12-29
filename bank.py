@@ -3,6 +3,7 @@
     examples.csv  ประโยคที่คนพูด -> คำสั่งที่ถูก
     notes.csv     ความรู้ไฟฟ้า ESP32 และโต๊ะทดลอง
     words.csv     คำอังกฤษ คำย่อ คำหยาบ -> คำกลาง
+    (examples สอนด้วยของ 4 อย่าง พอผู้ใช้กรอกว่าปลั๊กไหนเสียบอะไร fit_devices จะปรับตัวอย่างให้ตรงกับของจริง)
     dialogs.csv   บทสนทนา 2 ประโยคที่ประโยคหลังต้องดูประโยคแรกถึงจะเข้าใจ
     feelings.csv  ประโยคบ่นอ้อมๆ -> ความรู้สึก เช่น เหงื่อท่วม -> ร้อน
 
@@ -12,6 +13,8 @@ import csv
 import json
 import os
 import re
+
+from board import KNOWN
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
@@ -82,11 +85,52 @@ for n in NOTES:
                      "do": json.dumps([{"tool": "talk", "reply": LOOK_UP}], ensure_ascii=False)})
 
 
+TABLE = EXAMPLES                # ตัวอย่างที่ปรับให้ตรงกับของที่เสียบอยู่แล้ว
+TABLE_DIALOGS = DIALOGS
+ALL_FOUR = "พัดลม ไฟส่องโต๊ะ ปั๊มน้ำ และช่อง USB"       # รายชื่อที่เขียนไว้ในตัวอย่าง
+TEACHER = {"fan": "พัดลม", "pump": "ปั๊ม"}              # ของใหม่เรียนวิธีพูดจากตัวอย่างของ 2 ตัวนี้
+
+
+def swap(row, old, new, name):
+    """ก๊อปตัวอย่าง 1 แถว แล้วเปลี่ยนชื่อของ เช่น "เปิดพัดลมที" -> "เปิดหัวบัดกรีที" """
+    return {k: v.replace(f'"{old}"', f'"{new}"') if k.endswith("do") else clean(v).replace("ปั๊มน้ำ", "ปั๊ม").replace(TEACHER[old], name) for k, v in row.items()}
+
+
+def fit_devices(devices, names):
+    """ปรับตัวอย่างให้ตรงกับของที่เสียบอยู่  devices = {"fan": {...}}  names = ชื่อของทั้งหมดต่อกันเป็นข้อความ"""
+    global TABLE, TABLE_DIALOGS
+    new_names = {d: clean(devices[d]["name"]) for d in devices if d not in KNOWN}
+
+    def missing(do):            # ตัวอย่างนี้พูดถึงของที่ไม่ได้เสียบอยู่ไหม
+        return [d for d in re.findall(r'"device": "(\w+)"', do) if d != "all" and d not in devices]
+
+    TABLE = []
+    for e in EXAMPLES:
+        gone = missing(e["do"])
+        if not gone:
+            do = e["do"].replace(ALL_FOUR, names).replace("พัดลม ไฟ ปั๊มน้ำ หรือช่อง USB", names) if set(devices) != set(KNOWN) else e["do"]
+            if not any(n in e["clean"] for n in new_names.values()):        # เคยสอนว่าไม่มี แต่ตอนนี้เสียบแล้ว ไม่เอา
+                TABLE.append({**e, "do": do})
+        elif len(set(gone)) == 1 and e["do"].count('"tool"') == 1:          # สอนว่าของชิ้นนี้ไม่ได้เสียบอยู่
+            reply = f"ตอนนี้ไม่มี{KNOWN[gone[0]]['name']}ครับเจ้านาย ที่เสียบไว้มี{names}"
+            TABLE.append({**e, "do": json.dumps([{"tool": "talk", "reply": reply}], ensure_ascii=False)})
+
+    TABLE_DIALOGS = [d for d in DIALOGS if not missing(d["before_do"] + d["do"])]
+    for new, name in new_names.items():
+        for old, word in TEACHER.items():
+            for e in EXAMPLES:
+                if word in e["clean"] and set(re.findall(r'"device": "(\w+)"', e["do"])) == {old}:
+                    TABLE.append(swap(e, old, new, name))
+            for d in DIALOGS:
+                if set(re.findall(r'"device": "(\w+)"', d["before_do"] + d["do"])) == {old}:
+                    TABLE_DIALOGS.append(swap(d, old, new, name))
+
+
 def find_examples(text):
     """หยิบตัวอย่างที่คล้ายที่สุดจากคลัง คำตอบเดียวกันเอาไม่เกิน 2 ตัวอย่าง จะได้เห็นหลายแบบ"""
     easy = clean(text)
     examples = []
-    for e in sorted(EXAMPLES, key=lambda e: similar(easy, e["clean"]), reverse=True):
+    for e in sorted(TABLE, key=lambda e: similar(easy, e["clean"]), reverse=True):
         same = [x for x in examples if x["do"] == e["do"]]
         if len(same) < 2:
             examples.append(e)
@@ -98,7 +142,7 @@ def find_examples(text):
 def find_dialogs(text):
     """หยิบบทสนทนาต่อเนื่องที่คล้ายที่สุด 4 บท"""
     easy = clean(text)
-    return sorted(DIALOGS, key=lambda d: similar(easy, clean(d["text"])), reverse=True)[:4][::-1]
+    return sorted(TABLE_DIALOGS, key=lambda d: similar(easy, clean(d["text"])), reverse=True)[:4][::-1]
 
 
 def find_notes(text):
