@@ -236,4 +236,11 @@ jarvis.history.clear()
 plan = '[{"tool": "set_load_relay", "device": "light", "state": "ON", "amount": 5, "unit": "minutes"}]'
 assert "จนกว่าจะสั่งปิด" in jarvis.answer("เปิดไฟ")[0]
 assert board.off_at["light"] == board.NEVER
+# พิมพ์ "ใช่" ทั้งที่ไม่ได้ถามอะไร ต้องไม่สั่งอะไร
+board.press_reset()
+jarvis.waiting = None
+jarvis.history.clear()
+plan = '[{"tool": "set_load_relay", "device": "fan", "state": "ON"}]'
+assert "ไม่มีอะไรรอยืนยัน" in jarvis.answer("ใช่ครับ")[0]
+assert not board.on["fan"] and jarvis.waiting is None
 print("ผ่าน: ไม่มั่นใจให้ถามก่อน")
