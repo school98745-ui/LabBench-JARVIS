@@ -183,11 +183,13 @@ def summary(minutes, over_watt):
         if sec > 0:
             on_minutes[DEVICES[d]["name"]] = round(sec / 60, 1)
 
-    return {"avg_w": round(sum(watts) / len(watts), 2),
+    return {"span": f"{minutes} นาทีล่าสุด",
+            "avg_w": round(sum(watts) / len(watts), 2),
             "max_w": peak[1],
             "peak_time": thai_time(peak[0]),
             "on_at_peak": thai_names(peak[2]),
             "spike_count": count,
+            "over_watt": over_watt,
             "energy_wh": round(energy, 2),
             "cost_baht": round(energy / 1000 * BAHT_PER_UNIT, 4),
             "on_minutes": on_minutes,

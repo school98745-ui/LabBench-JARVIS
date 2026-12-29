@@ -108,9 +108,9 @@ with tempfile.TemporaryDirectory() as folder:
 print("ผ่าน: สรุปรายวันรายเดือน")
 
 # กัน AI โม้และแต่งตัวเลข
-assert jarvis.check_talk("เปิดพัดลมแล้วครับเจ้านาย", "").startswith("ผมยังไม่ได้ทำอะไร")
-assert jarvis.check_talk("ตอนนี้ใช้ไฟ 7 วัตต์ครับ", "").startswith("เรื่องนี้ผมไม่แน่ใจ")
-assert jarvis.check_talk("ยินดีครับเจ้านาย", "") == "ยินดีครับเจ้านาย"
+assert jarvis.check_talk("เปิดพัดลมแล้วครับเจ้านาย", "", "").startswith("ผมยังไม่ได้ทำอะไร")
+assert jarvis.made_up("ตอนนี้ใช้ไฟ 7 วัตต์ครับ", "") and jarvis.made_up("เพื่อหมุน转子ครับ", "") and jarvis.made_up("", "")
+assert jarvis.check_talk("ยินดีครับเจ้านาย", "", "") == "ยินดีครับเจ้านาย"
 for e in bank.EXAMPLES:                       # คำตอบที่ถูกในคลัง ต้องไม่โดนจับว่าโม้
     for call in json.loads(e["do"]):
         assert call["tool"] != "talk" or not jarvis.says_done(call["reply"]), e["do"]
@@ -119,6 +119,14 @@ assert jarvis.says_done("ผมเปิดไฟแล้วครับเจ�
 assert jarvis.says_done("ผมเปิดพัดลมครับเจ้านาย") and jarvis.says_done("ผมจะลองเปิดไฟอีกครั้งครับ")
 assert jarvis.says_done("ขอโทษครับเจ้านาย ผมจะเช็คดูทันที")
 assert not jarvis.says_done("ผมเปิดประตูไม่ได้ครับ") and not jarvis.says_done("เปิดได้ครั้งละ 1 ชั่วโมงครับ")
+# AI เจ้าอื่นอาจตอบเพี้ยนจากแบบฟอร์ม ต้องแกะได้ หรือไม่ก็ไม่ทำเลย
+assert jarvis.read_plan('ได้ครับ ```json\n[{"tool": "get_live_power"}]\n```') == [{"tool": "get_live_power"}]
+for bad in ["เปิดแล้วครับ", "[]", '[{"tool": "delete_all"}]', '[{"tool": "set_load_relay", "device": "door", "state": "ON"}]', '[{"tool": "talk"}]', "[1]"]:
+    try:
+        jarvis.read_plan(bad)
+        assert False, bad
+    except ValueError:
+        pass
 print("ผ่าน: กันโม้และแต่งตัวเลข")
 
 # คลังตัวอย่างต้องแปลงเป็น JSON ได้ครบ และใช้ได้กับบอร์ดจริงทุกคำสั่ง
@@ -158,10 +166,15 @@ print("ผ่าน: อธิบายเหตุการณ์")
 
 # ไม่มั่นใจต้องถามก่อน ยังห้ามทำ พอเจ้านายตอบว่าใช่ค่อยทำ (ใช้ AI ปลอม จะได้ไม่ต้องเปิด AI)
 ai_sure = 0.4
+danger = "อันตราย"
 
 
 def fake_ai(messages, form=None):
     jarvis.sure = ai_sure
+    if form and "enum" in form:                 # ตอนถูกถามว่าอันตรายจริงไหม
+        return danger
+    if form == jarvis.FORM_SAFE:
+        return '[{"tool": "talk", "reply": "ครับ"}]'
     return plan
 
 
@@ -183,8 +196,9 @@ jarvis.answer("ไฟไหม้")
 assert board.locked                             # เรื่องอันตรายไม่ถาม ตัดเลย
 board.press_reset()
 ai_sure = 0.1
+danger = "ปลอดภัย"
 jarvis.answer("open the door")
-assert not board.locked                         # AI งงจัด ถามก่อน ไม่ตัดไฟมั่ว
+assert not board.locked                         # คิดทวนแล้วไม่น่าอันตราย ถามก่อน ไม่ตัดไฟมั่ว
 jarvis.answer("ใช่")
 assert board.locked
 print("ผ่าน: ไม่มั่นใจให้ถามก่อน")

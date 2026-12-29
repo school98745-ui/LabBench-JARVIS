@@ -1,7 +1,7 @@
 """
 J.A.R.V.I.S. ผู้ช่วยวิศวกรประจำโต๊ะทดลอง ไฟล์นี้คือส่วนที่คุยกับ AI
 
-ลำดับการทำงานเมื่อคนพูด 1 ประโยค (ดูในฟังก์ชัน answer)
+ลำดับการทำงานเมื่อคนพูด 1 ประโยค (ดูในฟังก์ชัน think)
     1. หาความรู้และตัวอย่างที่คล้ายจากคลัง (bank.py)
     2. รวมกับเรื่องที่เพิ่งคุยกัน ส่งให้ AI
     3. AI คิดว่าคนต้องการอะไร แล้วกรอกลงแบบฟอร์ม (data/form.json) ว่าจะใช้เครื่องมือไหน หรือแค่พูด (talk)
@@ -10,6 +10,7 @@ J.A.R.V.I.S. ผู้ช่วยวิศวกรประจำโต๊ะ�
 """
 import json
 import math
+import os
 import re
 
 import requests
@@ -23,9 +24,11 @@ import tools
 
 MODEL = "qwen3.5:2b"
 URL = "http://127.0.0.1:11434/api/chat"     # Ollama ในเครื่องเรา
+# ถ้าจะใช้ AI เจ้าอื่น (DeepSeek, Qwen, OpenAI ...) แก้ MODEL กับ URL ให้เป็นของเจ้านั้น URL ต้องลงท้ายด้วย /chat/completions
+# แล้วใส่ API key ไว้ในตัวแปรของเครื่องชื่อ AI_KEY ห้ามเขียน key ลงในไฟล์นี้ เพราะไฟล์นี้ขึ้น GitHub
 REMEMBER = 3                                # จำบทสนทนาก่อนหน้ากี่ประโยค
 ASK_BELOW = 0.7                             # มั่นใจต่ำกว่านี้ให้ถามยืนยันก่อน (0 - 1)
-CUT_BELOW = 0.3         # ตัดไฟฉุกเฉิน ถ้ามั่นใจต่ำกว่านี้ถามก่อน (เหตุจริงในชุดที่ลองมั่นใจ 0.43 ขึ้นไปทุกครั้ง)
+CUT_NOW = 0.8           # ตัดไฟฉุกเฉิน ถ้ามั่นใจถึงนี้ตัดเลย ต่ำกว่านี้ให้ AI คิดทวนอีกรอบก่อน (is_danger)
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
@@ -51,22 +54,66 @@ FORM = json.load(open("data/form.json", encoding="utf-8"))           # แบบ
 # แบบที่ห้ามแค่พูด และห้ามตัดไฟฉุกเฉิน ใช้ตอน AI พูดว่าจะทำให้ แต่ไม่ได้เรียกเครื่องมือ
 FORM_DO = {**FORM, "items": {"anyOf": [x for x in FORM["items"]["anyOf"] if x["properties"]["tool"]["const"] not in ("talk", "emergency_cutoff")]}}
 
+DANGER = """คนที่นั่งหน้าโต๊ะทดลองไฟฟ้าพูดประโยคนี้ มีเหตุอันตรายเกิดขึ้นตอนนี้ไหม
+อันตราย = ไฟไหม้ ควัน กลิ่นไหม้ ประกายไฟ ระเบิด ไฟช็อต คนโดนไฟดูด น้ำเข้าวงจร ของร้อนจนละลาย หรือขอให้ตัดไฟฉุกเฉิน
+ปลอดภัย = สั่งเปิดปิดธรรมดา บ่นว่าอากาศร้อน มืด ดินแห้ง ถามคำถาม หรือคุยเล่น"""
+
+# แบบที่ห้ามตัดไฟฉุกเฉินอย่างเดียว ใช้ตอนคิดทวนแล้วว่าไม่อันตราย
+FORM_SAFE = {**FORM, "items": {"anyOf": [x for x in FORM["items"]["anyOf"] if x["properties"]["tool"]["const"] != "emergency_cutoff"]}}
+
 sure = 1                # AI มั่นใจในคำสั่งล่าสุดแค่ไหน 0 - 1
 waiting = None          # คำสั่งที่ถามยืนยันไปแล้ว รอเจ้านายตอบว่าใช่
 history = []            # บทสนทนาที่ผ่านมา ทำให้เข้าใจคำว่า "อันนั้น" "เอาใหม่"
 
 
+def ask_other_ai(messages, form=None):
+    """แบบเดียวกับ ask_ai แต่ใช้กับ AI เจ้าอื่น ซึ่งส่วนใหญ่รับข้อมูลหน้าตาแบบเดียวกับ OpenAI"""
+    global sure
+    head = {"Authorization": "Bearer " + os.environ.get("AI_KEY", "")}
+    data = {"model": MODEL, "messages": messages, "temperature": 0, "max_tokens": 1000}
+    if form:            # บางเจ้าบังคับแบบฟอร์มไม่ได้ เลยเขียนบอกไปในคำสั่งแทน แล้วค่อยตรวจตอนรับกลับ (read_plan)
+        rule = "\nตอบเป็น JSON ตามแบบนี้เท่านั้น ห้ามมีคำอื่น: " + json.dumps(form, ensure_ascii=False)
+        data["messages"] = [{"role": "system", "content": messages[0]["content"] + rule}] + messages[1:]
+    r = requests.post(URL, json=data, headers=head, timeout=300)
+    r.raise_for_status()
+    if form:
+        sure = 0.5      # เจ้าอื่นไม่ได้บอกความมั่นใจแบบเดียวกัน เลยถือว่าไม่แน่ใจ จะถามก่อนสั่งอุปกรณ์ทุกครั้ง
+    return r.json()["choices"][0]["message"]["content"]
+
+
+def read_plan(plan):
+    """แกะคำสั่งที่ AI กรอกมา ถ้าไม่ตรงแบบฟอร์มจะแจ้ง ValueError"""
+    found = re.search(r"\[.*\]", plan, re.S)           # บางเจ้าชอบพูดนำก่อนหรือครอบด้วย ```
+    calls = json.loads(found.group()) if found else None
+    tools_ok = [x["properties"]["tool"]["const"] for x in FORM["items"]["anyOf"]]
+    if not calls or any(type(c) != dict or c.get("tool") not in tools_ok for c in calls):
+        raise ValueError("ไม่ตรงแบบฟอร์ม")
+    for c in calls:
+        if c["tool"] in ("set_load_relay", "set_load_if") and (c.get("device") not in [*board.DEVICES, "all"] or c.get("state") not in ("ON", "OFF")):
+            raise ValueError("ไม่ตรงแบบฟอร์ม")
+        if c.get("unit") not in ("seconds", "minutes", "hours"):    # มีตัวเลขแต่ไม่มีหน่วยเวลา ไม่เอาตัวเลขนั้น
+            c.pop("amount", None)
+        if c["tool"] == "talk" and type(c.get("reply")) != str:
+            raise ValueError("ไม่ตรงแบบฟอร์ม")
+    return calls
+
+
 def ask_ai(messages, form=None):
-    """ส่งบทสนทนาให้ AI ในเครื่อง แล้วคืนข้อความที่ AI ตอบ  form = แบบฟอร์มที่บังคับให้กรอก"""
+    """ส่งบทสนทนาให้ AI แล้วคืนข้อความที่ AI ตอบ  form = แบบฟอร์มที่บังคับให้กรอก"""
+    if URL.endswith("/chat/completions"):
+        return ask_other_ai(messages, form)
     data = {"model": MODEL, "messages": messages, "stream": False, "think": False, "keep_alive": "10m",
             "options": {"temperature": 0, "presence_penalty": 0, "seed": 1, "num_ctx": 4096, "num_predict": 300}}
     if form:
         data["format"] = form
         data["logprobs"] = True         # ขอความมั่นใจของแต่ละคำมาด้วย
     r = requests.post(URL, json=data, timeout=300)
-    if r.status_code == 500:            # AI ในเครื่องสะดุดเป็นบางครั้ง ลองใหม่ 1 ครั้ง
+    if r.status_code == 500:            # AI ตัวเล็กบางทีพูดวนคำเดิมไม่จบ ลองใหม่ 1 ครั้งโดยห้ามพูดซ้ำ
         print("AI สะดุด ลองใหม่:", r.text[:200])
+        data["options"]["repeat_penalty"] = 1.2
         r = requests.post(URL, json=data, timeout=300)
+        if r.status_code == 500:        # ยังวนอีก คืนค่าว่าง แล้วให้โค้ดรายงานเอง
+            return ""
     r.raise_for_status()
     r = r.json()
 
@@ -78,9 +125,31 @@ def ask_ai(messages, form=None):
     return r["message"]["content"]
 
 
+def is_danger(text):
+    """ให้ AI คิดทวนเรื่องเดียวว่าประโยคนี้มีอันตรายจริงไหม กันตัดไฟมั่วตอนคนแค่บ่นร้อนหรือบ่นต้นไม้แห้ง"""
+    global sure
+    before = sure
+    messages = [{"role": "system", "content": DANGER}]
+    for e in bank.find_examples(text):              # ให้ดูตัวอย่างที่คล้ายในคลังก่อนตัดสิน
+        messages.append({"role": "user", "content": e["text"]})
+        messages.append({"role": "assistant", "content": "อันตราย" if "emergency_cutoff" in e["do"] else "ปลอดภัย"})
+    messages.append({"role": "user", "content": bank.clean(text)})
+    reply = ask_ai(messages, {"enum": ["อันตราย", "ปลอดภัย"]})
+    sure = before
+    return "ปลอดภัย" not in reply        # ถ้า AI ไม่ตอบ ถือว่าอันตรายไว้ก่อน
+
+
 def answer(text):
+    """ช่องทางเดียวที่ใช้คุยกับ JARVIS ส่งข้อความเข้ามา ได้ข้อความกลับไป (พิมพ์หรือแปลงมาจากเสียงก็ได้)"""
+    try:
+        return think(text)
+    except ValueError:                  # AI กรอกแบบฟอร์มผิด หรือเขียนยาวจนโดนตัดกลางทาง
+        return "ขอโทษครับเจ้านาย ผมยังไม่ได้ทำอะไรนะครับ ลองบอกอีกแบบได้ไหม", []
+
+
+def think(text):
     """ตอบ 1 ประโยค คืน (คำตอบ, รายการช่วงเวลาที่ไปดูข้อมูลมา)  0 = ค่าตอนนี้"""
-    global waiting
+    global waiting, sure
     looked = []
 
     # ถ้าเพิ่งถามยืนยันไป ดูก่อนว่าเจ้านายตอบใช่หรือไม่ใช่
@@ -106,24 +175,27 @@ def answer(text):
 
     # ขั้น 3: ให้ AI กรอกแบบฟอร์ม
     plan = ask_ai(messages, FORM)
-    try:
-        calls = json.loads(plan)
-    except ValueError:                  # AI เขียนยาวจนโดนตัดกลางทาง
-        return "ขอโทษครับเจ้านาย ผมยังไม่ได้ทำอะไรนะครับ ลองบอกอีกแบบได้ไหม", looked
+    calls = read_plan(plan)
 
     # ถ้า AI แค่พูดว่าเปิดหรือปิดให้ แต่ไม่ได้สั่งบอร์ด ให้กรอกใหม่ด้วยแบบฟอร์มที่ห้ามแค่พูด
     if len(calls) == 1 and calls[0]["tool"] == "talk" and says_done(calls[0]["reply"]):
         plan = ask_ai(messages, FORM_DO)
-        calls = json.loads(plan)
+        calls = read_plan(plan)
+
+    # ถ้าจะตัดไฟฉุกเฉินแต่ไม่มั่นใจเต็มที่ ให้คิดทวน ถ้าไม่อันตรายจริงให้เลือกคำสั่งใหม่
+    if "emergency_cutoff" in plan and sure < CUT_NOW and not is_danger(text):
+        plan = ask_ai(messages, FORM_SAFE)
+        calls = read_plan(plan)
+        sure = 0                            # เคยสงสัยว่าอันตราย จะสั่งอุปกรณ์อะไรต้องถามก่อนเสมอ
+        if not any(c["tool"] in ("set_load_relay", "set_load_if") for c in calls):
+            waiting = {"calls": [{"tool": "emergency_cutoff", "reason": text}], "text": text}
+            return "เจ้านายเห็นอะไรอันตรายอยู่ไหมครับ ให้ผมตัดไฟทุกช่องเลยใช่ไหมครับ", looked
 
     # ขั้น 4: ถ้าจะสั่งอุปกรณ์แต่ AI ไม่ค่อยมั่นใจ ถามก่อน
-    # เรื่องอันตรายตัดไฟเลยไม่ต้องถาม ยกเว้น AI งงจริงๆ (เคยตัดไฟมั่วตอนคนพิมพ์ว่า open the door)
+    # เรื่องอันตรายตัดไฟเลยไม่ต้องถาม
     danger = [c for c in calls if c["tool"] == "emergency_cutoff"]
     orders = [c for c in calls if c["tool"] in ("set_load_relay", "set_load_if")]
-    if danger and sure < CUT_BELOW:
-        waiting = {"calls": danger, "text": text}
-        reply = "เจ้านายเห็นอะไรอันตรายอยู่ไหมครับ ให้ผมตัดไฟทุกช่องเลยใช่ไหมครับ"
-    elif danger:
+    if danger:
         reply = do_calls(danger, text, "", looked)
     elif orders and sure < ASK_BELOW:
         waiting = {"calls": calls, "text": text}
@@ -147,7 +219,7 @@ def do_calls(calls, text, known, looked):
             replies.append(answer_note(text))
             continue
         if name == "talk":
-            replies.append(check_talk(call["reply"], known))
+            replies.append(check_talk(call["reply"], known, text))
             continue
         try:
             result = tools.use_tool(name, call, looked, text)
@@ -163,7 +235,7 @@ def do_calls(calls, text, known, looked):
 def says_done(reply):
     """AI พูดว่าเปิดหรือปิดให้แล้วไหม (ใช้จับตอนที่พูดแต่ไม่ได้ทำ)"""
     for part in reply.split("\n"):
-        found = re.search("(เปิด|ปิด|ตัดไฟ|หยุด).{0,20}(แล้วครับ|เลยครับ|ให้ครับ|ได้ครับ|นะครับ)|ผม(จะ|จะลอง|ขอ)?(เปิด|ปิด).{0,25}ครับ|ผม(จะ|กำลัง)(เช็|ตรวจ)", part)
+        found = re.search("(เปิด|ปิด|ตัดไฟ|หยุด).{0,20}(แล้วครับ|เลยครับ|ให้ครับ|ได้ครับ|นะครับ)|ผม(จะ|จะลอง|ขอ)?(เปิด|ปิด).{0,25}ครับ|ผม(จะ|กำลัง)(เช็|ตรวจ)|ให้ผม(เปิด|ปิด).{0,20}(ทันที|เลย)", part)
         # คำพวกนี้แปลว่าไม่ได้โม้ เช่น "ไม่เปิดนะครับ" "ถ้าอยากเปิดบอกได้เลยครับ"
         if found and not re.search("ไม่|อยู่|ถ้า|ไหม|บอก|สั่ง|อยาก", part[:found.end()]):
             return True
@@ -174,15 +246,17 @@ def made_up(reply, facts):
     """AI แต่งตัวเลขขึ้นมาเองไหม: ตัวเลขทุกตัวในคำตอบต้องมีอยู่ในข้อมูลที่เราให้ไป"""
     numbers = re.findall(r"\d+(?:\.\d+)?", reply)
     known = re.findall(r"\d+(?:\.\d+)?", facts)
+    if reply.strip() == "" or re.search("[\u4e00-\u9fff]", reply):     # ไม่ได้ตอบ หรือหลุดตัวอักษรจีน ถือว่าใช้ไม่ได้
+        return True
     return any(float(n) not in [float(k) for k in known] for n in numbers)
 
 
-def check_talk(reply, known):
-    """ตรวจคำพูดของ AI: ห้ามโม้ว่าทำแล้ว และห้ามแต่งตัวเลข"""
+def check_talk(reply, known, text):
+    """ตรวจคำพูดของ AI: ห้ามโม้ว่าทำแล้ว ถ้าแต่งตัวเลขหรือหลุดภาษาจีน ให้ไปอ่านความรู้ก่อนแล้วตอบใหม่"""
     if says_done(reply):
         return "ผมยังไม่ได้ทำอะไรนะครับเจ้านาย ลองบอกอีกแบบได้ไหม"
     if made_up(reply, known):
-        return "เรื่องนี้ผมไม่แน่ใจครับเจ้านาย ไม่อยากเดา"
+        return answer_note(text)
     return reply
 
 
@@ -196,6 +270,13 @@ def answer_note(text):
     if made_up(reply, notes + text):
         return "เรื่องนี้ผมไม่แน่ใจครับเจ้านาย ไม่อยากเดา"
     return reply
+
+
+THAI = {"span": "ข้อมูลนี้เป็นของช่วง", "power": "ไฟที่ใช้ตอนนี้ (วัตต์)", "current": "กระแสตอนนี้ (แอมป์)", "voltage": "แรงดัน (โวลต์)", "on": "อุปกรณ์ที่เปิดอยู่ตอนนี้",
+        "locked": "บอร์ดล็อกอยู่ไหม", "today": "ยอดใช้ไฟของวันนี้", "normal": "ค่าปกติของแต่ละตัว",
+        "avg_w": "ไฟเฉลี่ย (วัตต์)", "max_w": "ไฟสูงสุดหรือพีค (วัตต์)", "peak_time": "เวลาที่ไฟสูงสุด",
+        "on_at_peak": "อุปกรณ์ที่เปิดอยู่ตอนไฟสูงสุด", "spike_count": "", "energy_wh": "ใช้ไฟไปทั้งหมด (วัตต์ชั่วโมง)",
+        "cost_baht": "ค่าไฟ (บาท)", "on_minutes": "แต่ละตัวเปิดไปกี่นาที", "problems": "อาการผิดปกติ (ว่าง = ไม่มี)", "on_now": "อุปกรณ์ที่เปิดอยู่ตอนนี้"}
 
 
 def explain(text, result):
@@ -213,9 +294,10 @@ def explain(text, result):
         return advise(text, result)
     if "avg_w" in data:                 # ดูย้อนหลังก็ให้เห็นด้วยว่าตอนนี้เปิดอะไรอยู่
         data["on_now"] = power_log.thai_names(board.read()["on"]) or "ไม่มีอะไรเปิดอยู่"
-    data = json.dumps(data, ensure_ascii=False)
-    reply = ask_ai([{"role": "system", "content": "คุณคือ J.A.R.V.I.S. เรียกผู้ใช้ว่า เจ้านาย ตอบคำถามจากข้อมูลที่วัดได้เท่านั้น ห้ามเติมเรื่องที่ไม่มีในข้อมูล ตอบสั้นๆ 1-2 ประโยค "
-                     "(power, avg_w, max_w หน่วยวัตต์ / on กับ on_now คืออุปกรณ์ที่เปิดอยู่ตอนนี้ / today คือยอดใช้ไฟของวันนี้ / normal คือค่าปกติของแต่ละตัว / problems ว่างแปลว่าไม่มีอะไรผิดปกติ)"},
+    # เปลี่ยนชื่อช่องเป็นภาษาไทย AI ตัวเล็กจะได้รู้ว่าเลขไหนคืออะไร
+    names = {**THAI, "spike_count": f"จำนวนครั้งที่ไฟพุ่งหรือเด้งเกิน {data.get('over_watt')} วัตต์"}
+    data = json.dumps({names[k]: data[k] for k in names if k in data}, ensure_ascii=False)
+    reply = ask_ai([{"role": "system", "content": "คุณคือ J.A.R.V.I.S. เรียกผู้ใช้ว่า เจ้านาย ตอบคำถามจากข้อมูลที่วัดได้เท่านั้น ห้ามเติมเรื่องที่ไม่มีในข้อมูล ตอบสั้นๆ 1-2 ประโยค"},
                     {"role": "user", "content": f"ข้อมูลที่วัดได้: {data}\nคำถาม: {text}"}])
     # แต่งตัวเลข หรือบอกว่าไม่มีอะไรเปิดทั้งที่เปิดอยู่ ไม่ใช้คำตอบ AI
     if made_up(reply, data + text) or (board.read()["on"] and re.search("ไม่มี.{0,15}เปิด", reply)):
