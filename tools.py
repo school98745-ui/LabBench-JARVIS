@@ -7,8 +7,10 @@
     emergency_cutoff    ตัดไฟฉุกเฉิน
 """
 import re
+from datetime import datetime
 
 import board
+import days
 import power_log
 from bank import clean
 
@@ -54,6 +56,11 @@ def set_load(args):
     total = round(sum(board.DEVICES[d]["watt"] for d in will_on), 2)
     if total > board.LIMIT_WATT and not board.locked:
         return f"เปิดพร้อมกันไม่ได้ครับเจ้านาย ไฟรวมจะเป็น {total} วัตต์ เกินลิมิต {board.LIMIT_WATT:.0f} วัตต์ ปิดตัวอื่นก่อนแล้วสั่งใหม่ได้เลย"
+
+    # ของร้อนห้ามเปิดค้าง ต้องบอกเวลา (บอร์ดก็ห้ามอีกชั้น)
+    hot = [board.DEVICES[d]["name"] for d in devices if board.DEVICES[d].get("hot")]
+    if hot and sec is None and not board.locked:
+        return f"{hot[0]}เป็นของร้อน เปิดค้างไม่ได้ครับเจ้านาย ต้องบอกเวลาด้วย"
 
     for d in devices:
         result = board.turn_on(d, sec)
@@ -160,18 +167,34 @@ def describe(call):
     return text
 
 
-def report(r):
+def report(r, more=True):
     """รายงานตัวเลขด้วยโค้ดเอง ใช้ตอนเจออาการเสีย หรือตอนที่ AI ตอบเลขผิด"""
     if "power" in r:
         names = power_log.thai_names(r["on"]) or "ไม่มี"
         return f"ตอนนี้ใช้ไฟ {r['power']} วัตต์ {r['current']} แอมป์ อุปกรณ์ที่เปิดอยู่: {names} ครับเจ้านาย"
     if "period" in r:
-        if r["devices"] == []:
-            return f"{r['period']} ยังไม่มีข้อมูลการใช้ไฟครับเจ้านาย"
-        text = f"สรุป {r['period']}: ใช้ไฟ {r['total_wh']} วัตต์ชั่วโมง ประมาณ {r['baht']} บาท (ช่วงก่อนหน้า {r['before_wh']} วัตต์ชั่วโมง)"
+        if r["devices"] == []:          # ไม่มีก็บอกตรงๆ ว่าไม่มี ห้ามเอายอดช่วงอื่นมาตอบแทน
+            text = f"ไม่มีข้อมูลการใช้ไฟของ{' ' + r['period'] + ' ' if r['period'][0].isdigit() else r['period']}ครับเจ้านาย"
+            return text + (f" ผมเริ่มจดตั้งแต่ {days.thai(datetime.strptime(r['first'], '%Y-%m-%d'))}" if r.get("first") else "")
+        baht = f"ประมาณ {r['baht']} บาท" if r["baht"] >= 0.01 else "ค่าไฟไม่ถึง 1 สตางค์"
+        text = f"สรุป {r['period']}: ใช้ไฟ {r['total_wh']} วัตต์ชั่วโมง {baht}"
+        if r["before_wh"] > 0:
+            text += f" (ช่วงก่อนหน้า {r['before_wh']} วัตต์ชั่วโมง)"
         for x in r["devices"]:
-            text += f"\n- {x['name']} เปิด {x['hours']} ชั่วโมง ใช้ {x['wh']} วัตต์ชั่วโมง (เฉลี่ย {x['watt']} วัตต์ {x['amp']} แอมป์)"
-        return text + f"\nกินไฟมากสุด: {r['most']}"
+            long = f"{x['hours']} ชั่วโมง" if x["hours"] >= 1 else f"{max(1, round(x['hours'] * 60))} นาที"
+            text += f"\n- {x['name']} เปิด {long} ใช้ {x['wh']} วัตต์ชั่วโมง (เฉลี่ย {x['watt']} วัตต์ {x['amp']} แอมป์)"
+        text += f"\nกินไฟมากสุด: {r['most']}"
+        if more and r["period"] == "วันนี้" and power_log.real_day:
+            o = power_log.overview()
+            if o["peak_hour"] is not None:
+                text += f"\nช่วงที่ใช้ไฟมากสุด: {o['peak_hour']}:00 - {o['peak_hour'] + 1}:00 น. ใช้ {o['peak_wh']} วัตต์ชั่วโมง"
+            if o["month_wh"] is not None:
+                text += f"\nถ้าใช้แบบนี้ทั้งเดือน: ประมาณ {o['month_wh']} วัตต์ชั่วโมง {o['month_baht']} บาท"
+        if r.get("have", 0) < r.get("days", 0):
+            text += f"\nหมายเหตุ: ช่วงนี้มีข้อมูลแค่ {r['have']} จาก {r['days']} วัน (เริ่มจดตั้งแต่ {days.thai(datetime.strptime(r['first'], '%Y-%m-%d'))})"
+        if more and r.get("price"):
+            text += f"\nคิดค่าไฟหน่วยละ {' และ '.join(f'{p:g}' for p in r['price'])} บาท ปรับได้ที่หน้าการใช้ไฟ"
+        return text
     text = ""
     if r["problems"]:
         text = "พบอาการผิดปกติครับเจ้านาย\n" + "\n".join("- " + p for p in r["problems"]) + "\n"

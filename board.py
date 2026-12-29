@@ -8,6 +8,7 @@
     กฎ 2: ไฟรวมเกิน 10 วัตต์ ตัดทุกช่องและล็อกทันที
     กฎ 3: ล็อกแล้วต้องกดปุ่มบนบอร์ดเท่านั้น
     กฎ 4: คอมเงียบเกิน 10 วินาที ปิดทุกช่องเอง
+    กฎ 5: ของร้อน (เช่น หัวบัดกรี) ต้องบอกเวลาทุกครั้ง เปิดค้างไม่ได้
 """
 import json
 import os
@@ -129,6 +130,8 @@ def turn_on(device, sec=None):
         return "REJECTED_BY_FIRMWARE: locked"
     if sec is not None and (type(sec) != int or sec < 1 or sec > MAX_SEC):    # กฎ 1
         return "REJECTED_BY_FIRMWARE: duration out of range"
+    if sec is None and DEVICES[device].get("hot"):      # กฎ 5
+        return "REJECTED_BY_FIRMWARE: hot device needs duration"
     off_at[device] = NEVER if sec is None else clock() + sec
     on[device] = True
     return "OK"

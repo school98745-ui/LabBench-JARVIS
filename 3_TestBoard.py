@@ -2,12 +2,18 @@
 ทดสอบกฎความปลอดภัยของบอร์ด และส่วนที่โค้ดคิดแทน AI ไม่ต้องเปิด AI
 ถ้าไม่มี error แปลว่าผ่านทุกข้อ
 """
-import tempfile
+from datetime import date, datetime, timedelta
 import json
+import os
+import re
+import runpy
+import tempfile
+import traceback
 
 import alarm
 import bank
 import board
+import days
 import power_log
 import jarvis
 from tools import check_condition, use_tool
@@ -292,3 +298,161 @@ power_log.plugs_since = 200
 assert power_log.find_problems(old) == []
 power_log.plugs_since = 0
 print("ผ่าน: ผู้ใช้กรอกชื่อปลั๊กเอง")
+
+# กฎ 5: ของร้อนต้องบอกเวลา
+board.press_reset()
+jarvis.set_plugs([{"name": "พัดลม", "watt": 0}, {"name": "หัวบัดกรี", "watt": 5, "hot": True}])
+assert board.turn_on("หัวบัดกรี") == "REJECTED_BY_FIRMWARE: hot device needs duration"
+assert "ของร้อน" in use_tool("set_load_relay", {"device": "หัวบัดกรี", "state": "ON"}, [])
+assert "ของร้อน" in use_tool("set_load_relay", {"device": "all", "state": "ON"}, []) and board.read()["on"] == []
+assert "15 นาที" in use_tool("set_load_relay", {"device": "หัวบัดกรี", "state": "ON", "amount": 15, "unit": "minutes"}, [])
+assert board.read()["on"] == ["หัวบัดกรี"]
+# ขึ้นวันใหม่แล้วยังไม่ได้ใช้ไฟ "วันนี้" ต้องเป็น 0 ไม่ใช่ยอดของวันก่อน
+power_log.daily.clear()
+power_log.add_daily("2020-01-01", 5, ["fan"])
+power_log.real_day = True
+assert power_log.period_summary("today")["total_wh"] == 0
+print("ผ่าน: ของร้อน และยอดของวันนี้")
+# ถามเวลาของร้อนไปแล้ว ตอบ "ได้" ต้องเปิดเลย ห้ามถามวน
+jarvis.set_plugs([{"name": "จอ", "watt": 2}, {"name": "เตารีด", "watt": 5, "hot": True}])
+for said, want in [("ได้", 900), ("ได้ครับ", 900), ("เอาเลย", 900), ("10 นาที", 600), ("ได้ 5 นาที", 300), ("ไม่ต้อง", None), ("ไม่", None)]:
+    board.turn_off("เตารีด")
+    calls = [{"tool": "set_load_relay", "device": d, "state": "ON"} for d in ["จอ", "เตารีด"]]
+    assert "15 นาที" in jarvis.do_calls(calls, "เปิดทั้งคู่", "", []) and board.read()["on"] == ["จอ"]
+    reply = jarvis.answer(said)[0]
+    assert ("เตารีด" in board.read()["on"]) == (want is not None) and "ของร้อน" not in reply and "จอ" not in reply, (said, reply)
+    assert want is None or f"{want // 60} นาที" in reply, (said, reply)
+assert not re.match(jarvis.YES, "ได้ไหม") and not re.match(jarvis.YES, "เปิดพัดลม") and not re.match(jarvis.YES, "เอาพัดลมด้วย")
+print("ผ่าน: ตอบตกลงเรื่องของร้อน")
+# ค่าไฟปรับได้ วันก่อนต้องคิดราคาเดิม และประมาณทั้งเดือนต้องมีข้อมูลครบ 3 วันก่อน
+def day(n):
+    return (datetime.now() - timedelta(days=n)).strftime("%Y-%m-%d")
+power_log.PRICE_FILE = tempfile.mkdtemp() + "/saved/price.json"
+power_log.daily.clear()
+power_log.daily.update({(day(0), "จอ"): [600, 1000], (day(1), "จอ"): [600, 1000], (day(2), "จอ"): [60, 2000]})
+power_log.set_price(5)
+power_log.set_price(4.5)                # แก้ซ้ำในวันเดียว ใช้ค่าล่าสุด
+assert power_log.prices == [[day(0), 4.5]] and json.load(open(power_log.PRICE_FILE)) == power_log.prices
+assert power_log.period_summary("today")["baht"] == 4.5 and power_log.period_summary("yesterday")["baht"] == 3.86
+assert power_log.period_summary("week")["baht"] == round(4.5 + 3 * 3.86, 2)
+o = power_log.overview()
+assert o["yesterday_wh"] == 1000 and o["longest"] == "จอ" and o["longest_min"] == 10 and o["month_wh"] is None
+power_log.daily[(day(3), "จอ")] = [60, 3000]
+assert power_log.overview()["month_wh"] == 60000 and power_log.overview()["month_baht"] == 270
+assert "หน่วยละ 4.5 บาท" in jarvis.tools.report(power_log.period_summary("today"))
+r = power_log.range_summary(day(3), day(1))        # กรองวันที่ รวมวันแรกกับวันสุดท้าย ราคาคิดตามวัน
+assert r["devices"][0]["wh"] == 6000 and round(r["devices"][0]["baht"], 2) == 23.16 and r["days"] == 3 and r["top_day"] == day(3)
+assert power_log.range_summary(day(9), day(8))["devices"] == []
+assert "การใช้ไฟ" in jarvis.answer("เปลี่ยนค่าไฟเป็น 4.2 บาท")[0]
+print("ผ่าน: ค่าไฟปรับได้")
+# อ่านวันที่จากคำพูด
+def spans(said):
+    found = days.find_days(said, date(2026, 12, 29))
+    return found and [f"{a:%d%m%y}-{b:%d%m%y}" for a, b in found]
+for said, want in [("วันที่ 25 ใช้ไฟเท่าไหร่", ["251226-251226"]), ("วันที่ 30 ใช้ไฟ", ["301126-301126"]), ("25 ธ.ค. 2569", ["251226-251226"]),
+                   ("25/12/69", ["251226-251226"]), ("20-25 ธ.ค.", ["201226-251226"]), ("วันที่ 28 ถึง 3", ["281126-031226"]),
+                   ("วันที่ 25 กับ 26", ["251226-251226", "261226-261226"]), ("เดือนที่แล้ว", ["011126-301126"]), ("เดือนธันวา", ["011226-291226"]),
+                   ("วันที่ 5 เดือนที่แล้ว", ["051126-051126"]), ("วันที่ยี่สิบห้า", ["251226-251226"]), ("3 วันก่อน", ["261226-261226"]),
+                   ("10 วันที่ผ่านมา", ["201226-291226"]), ("วันที่ 45", None), ("31 ก.พ.", None),
+                   ("วันนี้ใช้ไฟเท่าไหร่", []), ("5 นาทีที่แล้ว", []), ("กินไฟเกิน 5 วัตต์ไหม", []), ("เปิดพัดลม 10 นาที", []), ("เดือนนี้", []), ("7 วันที่ผ่านมา", [])]:
+    assert spans(said) == want, (said, spans(said))
+# ไม่มีข้อมูลต้องบอกว่าไม่มี และห้ามเรียก AI มาเดา
+def no_ai(*a):
+    raise AssertionError("ไม่ควรถาม AI")
+jarvis.ask_ai = no_ai
+said = jarvis.answer("10 วันก่อนใช้ไฟไปเท่าไหร่")[0]
+assert "ไม่มีข้อมูล" in said and days.thai(datetime.now() - timedelta(days=3)) in said and "วัตต์ชั่วโมง" not in said, said
+assert "ไม่เจอ" in jarvis.answer("วันที่ 45 ใช้ไฟเท่าไหร่")[0]
+said = jarvis.answer(f"วันที่ {days.thai(datetime.now() - timedelta(days=1))} กับ {days.thai(datetime.now() - timedelta(days=3))} วันไหนใช้ไฟเยอะกว่า")[0]
+assert said.startswith(days.thai(datetime.now() - timedelta(days=3)) + " ใช้ไฟมากสุด") and "2000.00" in said, said
+assert "มีข้อมูลแค่ 4 จาก 30 วัน" in jarvis.tools.report(power_log.period_summary("month"))
+# AI เอายอดของตัวอื่นมาบอกว่าเป็นของที่ไม่มี หรือสลับเจ้าของยอด ต้องจับได้
+power_log.daily.update({(day(0), "จอ"): [600, 1.5], (day(0), "ปั๊มน้ำ"): [60, 0.03]})
+jarvis.ask_ai = lambda *a: "ตู้เย็นใช้ไฟ 0.03 วัตต์ชั่วโมง"
+said = jarvis.advise("วันนี้ตู้เย็นใช้ไฟเท่าไหร่", power_log.period_summary("today"))
+assert said.startswith("ผมไม่มีข้อมูลการใช้ไฟของตู้เย็น"), said
+jarvis.ask_ai = lambda *a: "จอใช้ไฟ 0.03 วัตต์ชั่วโมง"
+assert jarvis.advise("วันนี้จอใช้ไฟเท่าไหร่", power_log.period_summary("today")).startswith("สรุป")
+jarvis.ask_ai = lambda *a: "จอใช้ไฟ 1.5 วัตต์ชั่วโมงต่อวัน"
+assert jarvis.advise("วันนี้จอใช้ไฟเท่าไหร่", power_log.period_summary("today")).startswith("จอใช้ไฟ 1.5 วัตต์ชั่วโมง\n")
+power_log.prices.clear()
+power_log.daily.clear()
+print("ผ่าน: ถามยอดตามวันที่")
+# เปิดแป๊บเดียวก็ต้องบอกถูกว่าตัวไหนกินมากสุด
+jarvis.set_plugs([{"name": "พัดลม", "watt": 0}, {"name": "หัวบัดกรี", "watt": 5, "hot": True}])
+today = datetime.now().strftime("%Y-%m-%d")
+power_log.daily[(today, "fan")] = [140, 0.09]
+power_log.daily[(today, "หัวบัดกรี")] = [100, 0.14]
+assert power_log.period_summary("today")["most"].startswith("หัวบัดกรี")
+said = jarvis.tools.report(power_log.period_summary("today"))
+assert "ไม่ถึง 1 สตางค์" in said and "นาที" in said and "0.0 บาท" not in said, said
+for name, word in [("โคมไฟ", "แสงธรรมชาติ"), ("พัดลมเล็ก", "ใบพัด"), ("ปั๊มน้ำ", "ตัวกรอง"), ("ช่อง USB", "ชาร์จ"), ("จอ", "ทั่วไป"), ("หัวบัดกรี", "ทั่วไป")]:
+    assert word in jarvis.saving_tip(name), (name, jarvis.saving_tip(name))
+assert jarvis.fix_unit("จอ 0.19 วัตต์ (0.5 แอมป์) เฉลี่ย 2.5 วัตต์ รวม 0.61 วัตต์ชั่วโมง", {"total_wh": 0.61, "before_wh": 0, "devices": [
+    {"wh": 0.19, "watt": 2.5}]}) == "จอ 0.19 วัตต์ชั่วโมง (0.5 แอมป์) เฉลี่ย 2.5 วัตต์ รวม 0.61 วัตต์ชั่วโมง"
+jarvis.ask_ai = lambda messages, form=None: "ผมไม่มีข้อมูลเรื่องนี้ครับ" if "ความรู้:\n" in messages[-1]["content"][:12] else "ใช้ไฟน้อยครับ"
+said = jarvis.do_calls([{"tool": "analyze_power_log", "period": "month"}, {"tool": "talk", "reply": "ผมไม่มีข้อมูลเรื่องนี้ครับ"}], "เดือนนี้ใช้ไฟเท่าไหร่ แนะนำหน่อย", "", [])
+assert "30 วันล่าสุด" in said and "ไม่มีข้อมูล" not in said, said
+print("ผ่าน: ตัวที่กินไฟมากสุด")
+
+# ถามว่าอะไรเปิดอยู่ ต้องตอบตามบอร์ด ถึง AI จะพูดเองว่าไม่มี
+board.press_reset()
+board.turn_on("fan")
+ask_ai = jarvis.ask_ai
+jarvis.ask_ai = lambda messages, form=None: '[{"tool": "talk", "reply": "ไม่มีปลั๊กเปิดอยู่ครับ"}]' if form else "ไม่มีอะไรเปิดอยู่ครับ"
+for text in ["ปลั๊กไหนเปิดอยู่บ้าง", "ตอนนี้มีอะไรเปิดอยู่ไหม", "พัดลมเปิดอยู่รึเปล่า"]:
+    jarvis.history.clear()
+    assert "พัดลม" in jarvis.answer(text)[0]
+jarvis.ask_ai = ask_ai
+board.turn_off("fan")
+print("ผ่าน: ถามว่าอะไรเปิดอยู่")
+
+# เหตุที่ยังไม่จบ ต้องอยู่จนกดรีเซ็ต แล้วหายไป (หน้าเว็บใช้วาดควัน)
+board.press_reset()
+board.turn_on("fan")
+board.extra_watt = 9
+power = board.read()
+power_log.rows.append((datetime.now().timestamp(), power["power"], power["on"]))
+alarm.check()
+assert alarm.trouble["kind"] == "over" and alarm.trouble["devices"] == ["fan"]
+board.press_reset()
+power = board.read()
+power_log.rows.append((datetime.now().timestamp(), power["power"], power["on"]))
+alarm.check()
+assert alarm.trouble is None
+print("ผ่าน: เหตุที่ยังไม่จบ")
+
+# ถามว่าตอนนี้กินไฟเท่าไร ห้ามตอบเป็นยอดของทั้งวัน
+board.turn_on("fan")
+ask_ai = jarvis.ask_ai
+jarvis.ask_ai = lambda messages, form=None: '[{"tool": "get_live_power"}]' if form else "กินไฟ 0 วัตต์ชั่วโมงครับ"
+jarvis.history.clear()
+assert "2.26 วัตต์" in jarvis.answer("ตอนนี้กินไฟเท่าไหร่")[0]
+board.turn_off("fan")
+jarvis.history.clear()
+assert "ใช้ไฟ 0 วัตต์" in jarvis.answer("ตอนนี้กินไฟเท่าไหร่")[0]
+jarvis.ask_ai = ask_ai
+print("ผ่าน: ค่าไฟตอนนี้")
+
+# ไฟล์ถูกล็อก (เช่น เปิดค้างใน Excel) ต้องจดต่อได้ และไม่มีข้อมูลหาย  ใช้โฟลเดอร์ชื่อเดียวกันแทนไฟล์ที่เขียนไม่ได้
+with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "power.csv")
+    os.mkdir(path)
+    power_log.add(1.5, ["fan"], path)
+    power_log.add(2.5, ["fan"], path)
+    assert path in power_log.waiting
+    os.rmdir(path)
+    power_log.add(3.5, ["fan"], path)
+    assert [r.split(",")[1] for r in open(path).read().split()] == ["watt", "1.50", "2.50", "3.50"] and path not in power_log.waiting
+    power_log.save_daily(folder)                    # เขียนทับไม่ได้ก็ต้องไม่ล่ม
+
+    # AI พังแบบไม่คาดคิด ต้องมีคำตอบ และห้ามค้างที่กำลังคิด
+    page = runpy.run_path("4_Dashboard.py", run_name="test")["ask"].__globals__
+    page["CHAT_FILE"] = os.path.join(folder, "chat.csv")
+    answer, show_error = jarvis.answer, traceback.print_exc
+    jarvis.answer, traceback.print_exc = lambda text: {}["ไม่มี"], lambda: None
+    page["ask"]("เปิดพัดลม")
+    jarvis.answer, traceback.print_exc = answer, show_error
+    assert page["thinking"] == 0 and "สะดุด" in page["chat"][-1]["text"]
+    assert "สะดุด" in open(page["CHAT_FILE"], encoding="utf-8-sig").read()
+print("ผ่าน: ไฟล์ถูกล็อก และ AI สะดุด")

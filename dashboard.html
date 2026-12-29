@@ -3,366 +3,163 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0f3d30">
+<meta name="theme-color" content="#07151a">
 <title>J.A.R.V.I.S. | Deep Learning ENG39 4206</title>
-<style>
-  /* ---------- สี (แก้ไขตรงนี้) ---------- */
-  :root {
-    --page: #e9efeb; --box: #ffffff; --soft: #f1f5f2; --line: #cfdad3;
-    --ink: #14231c; --gray: #52635a; --main: #0f3d30; --on-main: #ffffff;
-    --live: #0b7a55; --live-soft: #dcf1e7; --bad: #b3261e; --bad-soft: #fbe9e7; --graph: #257de0;
-    color-scheme: light;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --page: #0d1512; --box: #16211c; --soft: #1e2c25; --line: #30423a;
-      --ink: #e8f0eb; --gray: #a3b5ab; --main: #0f3d30; --on-main: #ffffff;
-      --live: #4fd1a0; --live-soft: #14382b; --bad: #ff9d94; --bad-soft: #3b1a18; --graph: #338ced;
-      color-scheme: dark;
-    }
-  }
-
-  * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--page); color: var(--ink);
-         font: 16px/1.55 "Noto Sans Thai", "Leelawadee UI", "Thonburi", sans-serif; }
-  h2 { font-size: 1rem; margin: 0; }
-  .gray { color: var(--gray); font-size: .875rem; }
-  button { font: inherit; color: inherit; cursor: pointer; min-height: 44px; border-radius: 10px; }
-  :focus-visible { outline: 3px solid var(--graph); outline-offset: 2px; }
-
-  /* แถบบน */
-  header { background: var(--main); color: var(--on-main); display: flex; align-items: center; gap: 12px;
-           padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
-  header div { flex: 1; min-width: 0; }
-  h1 { font-size: 1.125rem; line-height: 1.3; margin: 0; }
-  #status { font-size: .8125rem; opacity: .85; }
-  #cut { background: #c62828; color: #fff; border: 0; padding: 0 16px; font-weight: 600; white-space: nowrap; }
-  #cut:hover { background: #a91f1f; }
-
-  main { flex: 1; min-height: 0; width: 100%; max-width: 1240px; margin: 0 auto; display: grid;
-         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 16px; }
-  .box { background: var(--box); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
-
-  /* แชต */
-  #chat { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
-  #talk { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px; overscroll-behavior: contain; }
-  .msg { max-width: 86%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; align-self: flex-start; background: var(--soft); }
-  .msg time { display: block; font-size: .75rem; opacity: .75; margin-top: 2px; }
-  .me { align-self: flex-end; background: var(--main); color: var(--on-main); }
-  .alarm { background: var(--bad-soft); border: 1px solid var(--bad); }
-  #quick { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 10px; scrollbar-width: none; }
-  #quick button { flex: none; background: var(--box); border: 1px solid var(--line); padding: 0 14px; font-size: .9375rem; }
-  #quick button:hover, .sim button:hover { background: var(--soft); }
-  form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
-  input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--box); min-height: 46px; padding: 0 14px; border: 1px solid var(--gray); border-radius: 10px; }
-  #send { background: var(--main); color: var(--on-main); border: 0; padding: 0 20px; font-weight: 600; }
-
-  /* ค่าไฟและอุปกรณ์ */
-  #power { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; min-height: 0; }
-  #watt { font-size: 2.75rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-  #devices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-  .dev { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-  .dev b { display: block; }
-  .dev.on { background: var(--live-soft); border-color: var(--live); }
-  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .plain { background: var(--box); border: 1px solid var(--line); padding: 0 14px; font-size: .9375rem; }
-  .plain:hover { background: var(--soft); }
-  .dev small { color: var(--gray); font-size: .8125rem; }
-
-  /* หน้าตั้งค่าปลั๊ก */
-  dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; background: var(--box); color: var(--ink);
-           border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
-  dialog::backdrop { background: rgb(0 0 0 / .5); }
-  dialog form { display: block; padding: 0; border: 0; }
-  fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 16px 0 0; padding: 8px 14px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-width: 0; }
-  legend { font-weight: 600; padding: 0 6px; }
-  label { font-size: .875rem; min-width: 0; }
-  label:first-of-type { grid-column: 1 / -1; }
-  label input { width: 100%; font-size: 1rem; }
-  #plug_error { color: var(--bad); min-height: 1.6em; margin: 10px 0; }
-  .buttons { display: flex; justify-content: flex-end; gap: 8px; }
-  #plug_save { background: var(--main); color: var(--on-main); border: 0; padding: 0 20px; font-weight: 600; }
-
-  #alert { border-radius: 10px; padding: 10px 12px; margin-top: 12px; background: var(--live-soft); }
-  #alert.bad { background: var(--bad-soft); border: 1px solid var(--bad); }
-  svg { width: 100%; height: 200px; display: block; margin-top: 8px; touch-action: pan-y; }
-  svg text { fill: var(--gray); font-size: 12px; }
-  summary { cursor: pointer; font-weight: 600; min-height: 28px; }
-  .sim { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .sim button { background: var(--box); border: 1px solid var(--line); padding: 0 14px; }
-
-  /* มือถือ: แสดงทีละหน้า สลับด้วยแถบล่าง */
-  nav { display: none; }
-  @media (max-width: 820px) {
-    main { display: flex; padding: 0; }
-    main > * { flex: 1; }
-    #chat { border: 0; border-radius: 0; }
-    #power { padding: 12px; }
-    body[data-page="chat"] #power, body[data-page="power"] #chat { display: none; }
-    nav { display: flex; background: var(--box); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-    nav button { flex: 1; min-height: 52px; background: none; border: 0; border-top: 3px solid transparent; border-radius: 0; color: var(--gray); }
-    nav button[aria-pressed="true"] { color: var(--ink); border-top-color: var(--live); font-weight: 600; }
-  }
-</style>
+<!-- ตัวหนังสือจาก Google Fonts ถ้าไม่มีเน็ตจะใช้ตัวหนังสือในเครื่องแทน -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="web/style.css">
 </head>
-<body data-page="chat">
-<header>
-  <div>
-    <h1>J.A.R.V.I.S.</h1>
-    <span id="status">กำลังเชื่อมต่อ</span>
+<body data-page="desk">
+
+<header id="top">
+  <svg id="scene" viewBox="0 342 2400 488" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+  <div class="row">
+    <div id="logo">J.A.R.V.I.S.</div>
+    <button id="cut" data-press="emergency">ตัดไฟฉุกเฉิน</button>
   </div>
-  <button id="cut" data-press="emergency">ตัดไฟฉุกเฉิน</button>
+  <div id="now">
+    <h1><span id="watt">-</span> วัตต์</h1>
+    <div id="status">กำลังเชื่อมต่อ</div>
+  </div>
+  <div class="row foot">
+    <div id="alert" role="status"></div>
+    <button id="reset" class="line-button" data-press="reset" style="color:var(--ink)" hidden>จำลองกดรีเซ็ต</button>
+  </div>
+  <button id="plug_open">ตั้งค่าปลั๊ก</button>
 </header>
 
-<main>
-  <section class="box" id="chat" aria-label="แชต">
-    <div id="talk" aria-live="polite"></div>
-    <div id="quick">
-      <button>ตอนนี้กินไฟเท่าไหร่</button>
-      <button>5 นาทีล่าสุดมีอะไรผิดปกติไหม</button>
-      <button>ปิดทุกอย่าง</button>
-    </div>
-    <form id="form">
-      <input id="text" aria-label="ข้อความถึง AI" placeholder="พิมพ์สั่งหรือถามได้เลย" autocomplete="off" maxlength="500" enterkeyhint="send">
-      <button id="send">ส่ง</button>
-    </form>
-  </section>
+<nav id="menu" aria-label="เมนู">
+  <button data-go="desk" aria-pressed="true">สั่งงาน</button>
+  <button data-go="plugs" aria-pressed="false">ปลั๊ก</button>
+  <button data-go="use" aria-pressed="false">การใช้ไฟ</button>
+  <button data-go="help" aria-pressed="false">วิธีใช้</button>
+</nav>
 
-  <div id="power">
-    <section class="box">
-      <div class="head"><h2>ตอนนี้</h2><button class="plain" id="plug_open">ตั้งค่าปลั๊ก</button></div>
-      <div><span id="watt">-</span> วัตต์ <span class="gray" id="amp"></span></div>
-      <div id="devices"></div>
-      <div id="alert"></div>
-    </section>
-    <section class="box">
-      <h2 id="graph_title">ค่าไฟ</h2>
-      <svg id="graph" role="img" aria-label="กราฟค่าไฟย้อนหลัง"></svg>
-      <div class="gray" id="summary"></div>
-    </section>
-    <details class="box">
-      <summary>ปุ่มจำลองเหตุการณ์</summary>
-      <span class="gray">ใช้แทนของจริงระหว่างที่ยังไม่มีบอร์ด</span>
-      <div class="sim">
-        <button data-press="stuck">ของติดขัด</button>
-        <button data-press="over">ไฟเกินลิมิต</button>
-        <button data-press="reset">กดปุ่มรีเซ็ตที่บอร์ด</button>
+<main>
+  <!-- หน้า 1: คุยกับ AI และการ์ดปลั๊ก -->
+  <div class="page" id="desk">
+    <section id="chat" aria-label="แชต">
+      <div id="talk" aria-live="polite"></div>
+      <div id="quick">
+        <button data-ask>ตอนนี้กินไฟเท่าไหร่</button>
+        <button data-ask>ปิดทุกอย่าง</button>
       </div>
-    </details>
+      <form id="form">
+        <button type="button" id="plus" aria-label="เมนูเพิ่มเติม" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
+        <input id="text" aria-label="ข้อความถึง AI" placeholder="พิมพ์สั่งหรือถามได้เลย" autocomplete="off" maxlength="500" enterkeyhint="send">
+        <button type="button" id="mic" aria-label="พูดสั่งงาน"><svg class="icon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
+        <button id="send" aria-label="ส่งข้อความ"><svg class="icon" viewBox="0 0 24 24"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button>
+        <div id="more" hidden>
+          <button type="button" id="quick_add">เก็บข้อความที่พิมพ์เป็นปุ่มลัด</button>
+          <button type="button" id="more_plug">ตั้งค่าปลั๊ก</button>
+        </div>
+      </form>
+    </section>
+    <div id="side">
+      <div id="plugs"></div>
+      <section class="card" id="graph_box">
+        <h2 id="graph_title">ค่าไฟรวม</h2>
+        <svg id="graph" role="img" aria-label="กราฟค่าไฟย้อนหลัง"></svg>
+        <div class="gray" id="summary"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- หน้า 2: การใช้ไฟ -->
+  <div class="page" id="use">
+    <section class="card wide">
+      <h2 class="title">วันนี้ <em>เป็นยังไงบ้าง</em></h2>
+      <dl id="facts"></dl>
+    </section>
+    <div class="stack">
+    <section class="card">
+      <h2 class="title">แต่ละปลั๊ก <em>ใช้ไฟไปเท่าไหร่</em></h2>
+      <table>
+        <thead><tr><th>วัตต์ชั่วโมง</th><th>วันนี้</th><th>7 วัน</th><th>30 วัน</th></tr></thead>
+        <tbody id="use_rows"></tbody>
+        <tfoot id="use_total"></tfoot>
+      </table>
+      <p class="gray">ถ้าเปิดพร้อมกันหลายตัว แบ่งตามวัตต์ปกติของแต่ละตัว จึงเป็นค่าประมาณ</p>
+    </section>
+    <section class="card">
+      <h2 class="title">ดูย้อนหลัง <em>ตามวันที่</em></h2>
+      <div class="dates">
+        <label>ตั้งแต่วันที่<input id="day_from" type="date"></label>
+        <label>ถึงวันที่<input id="day_to" type="date"></label>
+      </div>
+      <table id="range_table">
+        <thead><tr><th>ของที่ใช้</th><th>เปิดนาน</th><th>วัตต์ชั่วโมง</th></tr></thead>
+        <tbody id="range_rows"></tbody>
+        <tfoot id="range_total"></tfoot>
+      </table>
+      <p id="range_note" class="gray" role="status"></p>
+    </section>
+    </div>
+    <div class="stack">
+    <section class="card">
+      <h2 class="title">ค่าไฟ <em>หน่วยละกี่บาท</em></h2>
+      <form id="price_form">
+        <label>บาทต่อหน่วย (1 หน่วย = 1,000 วัตต์ชั่วโมง)<input id="price" inputmode="decimal" autocomplete="off" maxlength="8"></label>
+        <button class="dark-button">บันทึก</button>
+      </form>
+      <p id="price_note" class="gray" role="status"></p>
+      <p class="gray">การไฟฟ้าปรับราคาเมื่อไหร่ก็มาแก้ตรงนี้ ราคาใหม่เริ่มใช้ตั้งแต่วันนี้ วันก่อนๆ คิดราคาเดิม บ้านทั่วไปงวด ม.ค. - เม.ย. 2570 เฉลี่ย 3.86 บาท ถ้ารวม VAT 7% ใส่ 4.13</p>
+    </section>
+    <section class="card">
+      <h2 class="title">ให้ AI <em>สรุปและแนะนำ</em></h2>
+      <p class="gray">กดแล้วคำตอบจะอยู่ในหน้าสั่งงาน</p>
+      <div class="asks">
+        <button class="line-button" data-ask>สรุปการใช้ไฟวันนี้ให้หน่อย</button>
+        <button class="line-button" data-ask>เดือนนี้ใช้ไฟไปเท่าไหร่ มีอะไรแนะนำไหม</button>
+        <button class="line-button" data-ask>5 นาทีล่าสุดมีอะไรผิดปกติไหม</button>
+      </div>
+    </section>
+    </div>
+  </div>
+
+  <!-- หน้า 3: วิธีใช้ -->
+  <div class="page" id="help">
+    <section class="card">
+      <h2 class="title">เริ่มใช้ <em>ใน 3 ขั้น</em></h2>
+      <ol class="steps">
+        <li><span>1</span><div><b>บอกว่าปลั๊กไหนเสียบอะไร</b>กดตั้งค่าปลั๊ก แล้วกรอกชื่อ AI จะรู้จักเฉพาะของที่กรอก</div></li>
+        <li><span>2</span><div><b>พิมพ์แบบที่พูดจริง</b>เช่น "เปิดพัดลม 5 นาที" "ปิดปลั๊ก B" หรือแตะสวิตช์ที่การ์ดได้เลย ไม่ต้องรอ AI</div></li>
+        <li><span>3</span><div><b>ถ้า AI ไม่แน่ใจ มันจะถามก่อน</b>ตอบว่า "ใช่" หรือ "ไม่ใช่" ได้เลย</div></li>
+      </ol>
+      <h2>ลองดูตอนเกิดเหตุ</h2>
+      <p class="gray">ใช้แทนของจริงระหว่างที่ยังไม่มีบอร์ด ต้องเปิดอะไรไว้สักตัวก่อน</p>
+      <div class="sim">
+        <button class="line-button" data-press="stuck">ของติดขัด</button>
+        <button class="line-button" data-press="over">ไฟเกินลิมิต</button>
+        <button class="line-button" data-press="reset">กดรีเซ็ตที่บอร์ด</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2 class="title">เรื่องที่ <em>ควรรู้</em></h2>
+      <details open><summary>ไฟจะตัดเองตอนไหน</summary><p>ไฟรวมเกิน 10 วัตต์ ครบเวลาที่ตั้ง หรือคอมเงียบเกิน 10 วินาที กฎพวกนี้อยู่ที่บอร์ด AI เปลี่ยนไม่ได้</p></details>
+      <details><summary>ทำไมของร้อนต้องเลือกเวลา</summary><p>หัวบัดกรีที่ลืมปิดอาจทำให้ไฟไหม้ บอร์ดเลยไม่ให้เปิดค้าง ตั้งได้ไม่เกิน 1 ชั่วโมงต่อครั้ง</p></details>
+      <details><summary>เกิดเหตุอันตรายต้องทำยังไง</summary><p>กดปุ่มสีแดงมุมขวาบนทันที อย่ารอพิมพ์ เพราะ AI ใช้เวลาคิดราว 15 - 20 วินาที</p></details>
+      <details><summary>เปลี่ยนของที่เสียบแล้วต้องทำอะไร</summary><p>แก้ชื่อที่ตั้งค่าปลั๊กด้วยทุกครั้ง บอร์ดรู้แค่ว่าจ่ายไฟปลั๊กไหน ไม่รู้ว่าปลายสายเป็นอะไร</p></details>
+      <details><summary>ตัวเลขตอนนี้เป็นของจริงไหม</summary><p>ยังไม่จริง บอร์ดกับค่าไฟเป็นแบบจำลอง ส่วน AI เป็นของจริง รันอยู่ในคอมเครื่องนี้</p></details>
+    </section>
   </div>
 </main>
 
 <dialog id="plug_box" aria-labelledby="plug_title">
   <form id="plug_form">
-    <h2 id="plug_title">ปลั๊กไหนเสียบอะไร</h2>
-    <span class="gray">กรอกครั้งเดียว AI จะรู้จักเฉพาะของที่กรอกไว้ ปลั๊กที่ว่างให้เว้นชื่อไว้ เปลี่ยนของที่เสียบเมื่อไหร่ค่อยมาแก้</span>
+    <h2 class="title" id="plug_title">ปลั๊กไหน <em>เสียบอะไร</em></h2>
+    <p class="gray">AI จะรู้จักเฉพาะของที่กรอกไว้ ปลั๊กที่ว่างให้เว้นชื่อไว้</p>
     <div id="plug_list"></div>
     <div id="plug_error" role="alert"></div>
     <div class="buttons">
-      <button type="button" class="plain" id="plug_close">ยกเลิก</button>
-      <button id="plug_save">บันทึก</button>
+      <button type="button" class="line-button" id="plug_close">ยกเลิก</button>
+      <button class="dark-button">บันทึก</button>
     </div>
   </form>
 </dialog>
 
-<nav>
-  <button data-go="chat" aria-pressed="true">คุย</button>
-  <button data-go="power" aria-pressed="false">ค่าไฟ</button>
-</nav>
-
-<script>
-// ---------- ตั้งค่า ----------
-const SERVER = "";      // ที่อยู่ของ 4_Dashboard.py  เว้นว่าง = อยู่ที่เดียวกับหน้าเว็บนี้
-
-const $ = id => document.getElementById(id);
-let state = null, mouse = null, last_id = 0, bubble = null;
-
-function send(path, text) {
-  return fetch(SERVER + path, { method: "POST", headers: { "X-Jarvis": "1" }, body: text });
-}
-
-// ---------- แชต ----------
-function add_message(who, text, time) {
-  const box = document.createElement("div");
-  box.className = "msg " + who;
-  box.textContent = text;
-  if (time) {
-    const t = document.createElement("time");
-    t.textContent = time;
-    box.append(t);
-  }
-  $("talk").append(box);
-  return box;
-}
-
-function show_chat() {
-  if (state.chat.at(-1).id < last_id) {             // โปรแกรมหลักเพิ่งเปิดใหม่ เริ่มแชตใหม่
-    $("talk").replaceChildren();
-    last_id = 0;
-  }
-  const fresh = state.chat.filter(m => m.id > last_id);
-  if (fresh.length == 0 && state.thinking == (bubble != null)) return;
-
-  if (bubble) bubble.remove();
-  fresh.forEach(m => add_message(m.who, m.text, m.time.slice(11, 16)));
-  bubble = state.thinking ? add_message("ai", "กำลังคิด") : null;
-  last_id = state.chat.at(-1).id;
-  $("talk").scrollTop = $("talk").scrollHeight;
-}
-
-async function ask(text) {
-  text = text.trim();
-  if (text == "") return;
-  try {
-    const answer = await send("/ask", text);
-    if (!answer.ok) throw 0;
-    $("text").value = "";
-    update();
-  } catch {
-    $("status").textContent = "ส่งไม่สำเร็จ ข้อความยังอยู่ในช่องพิมพ์ ลองส่งใหม่";
-  }
-}
-$("form").onsubmit = e => { e.preventDefault(); ask($("text").value); };
-document.querySelectorAll("#quick button").forEach(b => b.onclick = () => ask(b.textContent));
-
-// ---------- ปุ่ม ----------
-document.querySelectorAll("[data-press]").forEach(b => b.onclick = async () => {
-  try { await send("/button", b.dataset.press); } catch { $("status").textContent = "กดปุ่มไม่สำเร็จ ติดต่อโปรแกรมหลักไม่ได้"; return; }
-  update();
-});
-document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
-  document.body.dataset.page = b.dataset.go;
-  document.querySelectorAll("[data-go]").forEach(x => x.setAttribute("aria-pressed", x == b));
-  if (state) draw();
-  $("talk").scrollTop = $("talk").scrollHeight;
-});
-
-// ---------- ตั้งค่าปลั๊ก ----------
-let plug_asked = false;
-
-function add_input(parent, title, name, value, hint) {
-  const label = document.createElement("label"), input = document.createElement("input");
-  label.textContent = title;
-  Object.assign(input, { name, value, placeholder: hint, maxLength: name == "other" ? 40 : 20, autocomplete: "off" });
-  if (name == "watt") input.inputMode = "decimal";
-  label.append(input);
-  parent.append(label);
-}
-
-function open_plugs() {
-  if (!state) return;
-  $("plug_list").replaceChildren(...state.plugs.map((p, i) => {
-    const box = document.createElement("fieldset"), title = document.createElement("legend");
-    title.textContent = "ปลั๊ก " + "ABCDEFGH"[i];
-    box.append(title);
-    add_input(box, "ชื่อของที่เสียบ", "name", p.name, "เช่น พัดลม");
-    add_input(box, "ชื่อเรียกอื่น (ไม่ใส่ก็ได้)", "other", p.other, "เช่น หัวแร้ง, บัดกรี");
-    add_input(box, "กินไฟกี่วัตต์", "watt", p.watt || "", "ไม่รู้ก็เว้นว่าง");
-    return box;
-  }));
-  $("plug_error").textContent = "";
-  $("plug_box").showModal();
-}
-$("plug_open").onclick = open_plugs;
-$("plug_close").onclick = () => $("plug_box").close();
-$("plug_form").onsubmit = async e => {
-  e.preventDefault();
-  const plugs = [...document.querySelectorAll("#plug_list fieldset")].map(box =>
-    Object.fromEntries([...box.querySelectorAll("input")].map(i => [i.name, i.value.trim()])));
-  try {
-    const answer = await (await send("/plugs", JSON.stringify(plugs))).json();
-    $("plug_error").textContent = answer.error;
-    if (answer.error == "") { $("plug_box").close(); update(); }
-  } catch {
-    $("plug_error").textContent = "บันทึกไม่สำเร็จ ติดต่อโปรแกรมหลักไม่ได้";
-  }
-};
-
-// ---------- ค่าไฟ ----------
-function time_left(sec) {
-  if (sec === null) return "จนกว่าจะสั่งปิด";
-  return sec >= 60 ? "ปิดใน " + Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") + " นาที" : "ปิดใน " + sec + " วินาที";
-}
-
-function show_power() {
-  const now = state.now, s = state.summary;
-  const on = state.devices.filter(d => d.on).map(d => d.name);
-  $("watt").textContent = now.power.toFixed(2);
-  $("amp").textContent = now.current.toFixed(2) + " แอมป์ ที่ " + now.voltage + " โวลต์";
-  $("status").textContent = (now.locked ? "บอร์ดล็อกอยู่" : on.length ? "เปิด" + on.join(" ") : "ปิดทุกอย่าง") + " | " + now.power.toFixed(2) + " วัตต์ (จำลอง)";
-
-  $("devices").replaceChildren(...state.plugs.map((p, i) => {
-    const plug = "ABCDEFGH"[i], d = state.devices.find(x => x.plug == plug) || { name: "ว่าง" };
-    const label = document.createElement("small");
-    label.textContent = "ปลั๊ก " + plug;
-    const box = document.createElement("div"), name = document.createElement("b"), text = document.createElement("span");
-    box.className = d.on ? "dev on" : "dev";
-    name.textContent = d.name;
-    text.textContent = d.on ? "เปิดอยู่ " + time_left(d.left) : d.plug ? "ปิด" : "ยังไม่ได้กรอก";
-    text.className = "gray";
-    box.append(label, name, text);
-    return box;
-  }));
-
-  let alert = "ปกติ ไม่พบอะไรผิด";
-  if (s.problems.length) alert = "พบใน " + state.minutes + " นาทีล่าสุด: " + s.problems.at(-1);
-  if (now.locked) alert = "บอร์ดล็อกอยู่ ตัดไฟทุกช่องแล้ว ต้องกดปุ่มรีเซ็ตที่บอร์ดก่อนถึงจะเปิดได้";
-  $("alert").textContent = alert;
-  $("alert").className = now.locked || s.problems.length ? "bad" : "";
-
-  $("graph_title").textContent = "ค่าไฟ " + state.minutes + " นาทีล่าสุด (วัตต์)";
-  $("summary").textContent = "เฉลี่ย " + s.avg_w + " วัตต์ สูงสุด " + s.max_w + " วัตต์ เมื่อ " + s.peak_time;
-  draw();
-}
-
-function draw() {
-  const W = $("graph").clientWidth, H = 200, left = 26, right = W - 6, top = 18, bottom = H - 22;
-  if (W == 0) return;                               // หน้านี้ซ่อนอยู่ ไม่ต้องวาด
-  const points = state.graph, end = points.at(-1)[0], start = end - state.minutes * 60;
-  const high = Math.max(state.limit * 1.15, ...points.map(p => p[1] * 1.1));
-  const x = t => left + (t - start) / (end - start) * (right - left);
-  const y = w => bottom - w / high * (bottom - top);
-  const clock = t => new Date(t * 1000).toLocaleTimeString("th-TH", { hour12: false });
-
-  let svg = "";
-  for (let w = 0; w <= high; w += 5)
-    svg += `<line x1="${left}" x2="${right}" y1="${y(w)}" y2="${y(w)}" stroke="var(--line)"/><text x="${left - 6}" y="${y(w) + 4}" text-anchor="end">${w}</text>`;
-  svg += `<line x1="${left}" x2="${right}" y1="${y(state.limit)}" y2="${y(state.limit)}" stroke="var(--bad)" stroke-dasharray="5 4"/>`;
-  if (mouse == null) svg += `<text x="${left + 4}" y="${y(state.limit) - 5}">ลิมิต ${state.limit} วัตต์</text>`;
-  svg += `<path d="M${points.map(p => x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join("L")}" fill="none" stroke="var(--graph)" stroke-width="2"/>`;
-  svg += `<text x="${left}" y="${H - 4}">${clock(start)}</text><text x="${right}" y="${H - 4}" text-anchor="end">${clock(end)}</text>`;
-
-  if (mouse != null) {                              // แตะหรือชี้ตรงไหน บอกค่าตรงนั้น
-    const p = points.reduce((a, b) => Math.abs(x(b[0]) - mouse) < Math.abs(x(a[0]) - mouse) ? b : a);
-    const px = x(p[0]), side = px > W / 2 ? "end" : "start", gap = px > W / 2 ? -8 : 8;
-    svg += `<line x1="${px}" x2="${px}" y1="${top}" y2="${bottom}" stroke="var(--gray)"/><circle cx="${px}" cy="${y(p[1])}" r="4" fill="var(--graph)" stroke="var(--box)" stroke-width="2"/>`;
-    svg += `<text x="${px + gap}" y="${top - 5}" text-anchor="${side}" style="fill:var(--ink);font-weight:600">${p[1].toFixed(2)} วัตต์ เวลา ${clock(p[0])}</text>`;
-  }
-  $("graph").innerHTML = svg;
-}
-$("graph").onpointermove = $("graph").onpointerdown = e => { mouse = e.clientX - $("graph").getBoundingClientRect().left; if (state) draw(); };
-$("graph").onpointerleave = () => { mouse = null; if (state) draw(); };
-
-// ---------- ขอข้อมูลใหม่ทุก 1 วินาที ----------
-async function update() {
-  if (document.hidden) return;                      // สลับไปแอปอื่นอยู่ ไม่ต้องเปลืองเน็ต
-  try {
-    const answer = await fetch(SERVER + "/state");
-    if (!answer.ok) throw 0;
-    state = await answer.json();
-  } catch {
-    $("status").textContent = "ติดต่อโปรแกรมหลักไม่ได้ ตัวเลขที่เห็นเป็นค่าเก่า";
-    return;
-  }
-  show_chat();
-  show_power();
-  if (!plug_asked && state.plugs.every(p => p.name == "")) open_plugs();      // เปิดครั้งแรก ให้กรอกก่อน
-  plug_asked = true;
-}
-update();
-setInterval(update, 1000);
-document.onvisibilitychange = update;
-</script>
+<script src="web/scene.js"></script>
+<script src="web/app.js"></script>
 </body>
 </html>

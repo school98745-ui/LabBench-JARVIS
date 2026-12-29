@@ -27,6 +27,7 @@ def save_power():
 
 
 power_log.load_saved()
+power_log.real_day = True
 threading.Thread(target=save_power, daemon=True).start()
 print("พิมพ์คุยได้เลย (over / reset / q)")
 

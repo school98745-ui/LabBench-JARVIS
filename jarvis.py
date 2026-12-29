@@ -12,11 +12,13 @@ import json
 import math
 import os
 import re
+from datetime import timedelta
 
 import requests
 
 import bank
 import board
+import days
 import power_log
 import tools
 
@@ -29,26 +31,37 @@ URL = "http://127.0.0.1:11434/api/chat"     # Ollama ในเครื่อง
 REMEMBER = 3                                # จำบทสนทนาก่อนหน้ากี่ประโยค
 ASK_BELOW = 0.7                             # มั่นใจต่ำกว่านี้ให้ถามยืนยันก่อน (0 - 1)
 GUESS_ABOVE = 0.5       # ความรู้สึกที่เดาได้ ต้องมั่นใจถึงนี้ถึงจะเอามาใช้
+MAX_SPANS = 3           # เทียบกันได้กี่วันในประโยคเดียว
+HOT_MINUTES = 15        # ของร้อนที่ไม่ได้บอกเวลา จะถามว่าเปิดเท่านี้ไหม (นาที)
 CUT_NOW = 0.95          # ตัดไฟฉุกเฉิน ถ้ามั่นใจถึงนี้ตัดเลย ต่ำกว่านี้ให้ AI คิดทวนอีกรอบก่อน (is_danger)
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
-YES = r"(ใช่|ช่าย|ชั่ย|เออ|อือ|อืม|ถูก|ตามนั้น|จัดไป|โอเค|ครับ|ค่ะ|yes|ok|y$)(?!.*(ไม่|แต่))"      # คำที่แปลว่าใช่
+YES = r"(ใช่|ช่าย|ชั่ย|เออ|อือ|อืม|ถูก|ตามนั้น|จัดไป|โอเค|ครับ|ค่ะ|yes|ok|y$|(ได้|เอา|ตกลง|เปิด)\W*(ครับ|ค่ะ|คับ|เลย|สิ|ดิ|จ้ะ|\W)*$)(?!.*(ไม่|แต่))"      # คำที่แปลว่าใช่
 BARE_YES = r"(ใช่|ช่าย|ชั่ย|เออ|อือ|อืม|โอเค|ตกลง|จัดไป|yes|ok)\W*(ครับ|ค่ะ|คับ|เลย|แล้ว)*\W*"      # ตอบรับลอยๆ
-NO = r"(ไม่ใช่|ไม่|เปล่า|no$)\W*(ครับ|ค่ะ|อ่ะ|นะ)*$"
+NO = r"(ไม่ใช่|ไม่ต้อง|ไม่เอา|ไม่|เปล่า|no$)\W*(ครับ|ค่ะ|อ่ะ|นะ)*$"
 
 # คำที่คนใช้เรียกของแต่ละอย่าง ถ้าสั่งเปิดปิดของที่ไม่เข้าพวกนี้เลย แปลว่าอาจเป็นของที่ไม่ได้เสียบอยู่ เช่น จอ ตู้เย็น
 CALLED = {"fan": "พัดลม|ลม|เป่า", "light": "ไฟ|แสง|โคม|แสบตา", "pump": "ปั๊ม|น้ำ", "usb": "usb|ชาร์จ"}
 NOT_A_NAME = "ทุก|หมด|โต๊ะ|โหลด|load|ระบบ|บอร์ด|อะไร|ถ้า"
 # ชื่อที่ผู้ใช้กรอกขึ้นต้นแบบนี้ ถือว่าเป็นของที่คลังตัวอย่างสอนไว้แล้ว
 KIND = {"fan": "พัดลม", "light": "ไฟ(?!แช็ก|ฟ้า)|โคม|หลอดไฟ", "pump": "ปั๊ม(?!ลม)", "usb": "(ช่อง *|พอร์ต *|สาย *)?usb|ที่ชาร์จ|สายชาร์จ"}
+OTHER_TIP = "- วิธีประหยัดไฟของทั่วไป: เปิดเฉพาะตอนใช้งานจริง บอกเวลาปิดตอนสั่งเปิด และปิดเมื่อไม่มีคนอยู่"      # ของที่คลังความรู้ไม่มีข้อเฉพาะ
 SMALL_WORDS = (r"^(ให้|หน่อย|ที|เลย|ใหม่|มัน|อัน|ตัว|นั้น|นี้|นั่น|ไอ้|แล้ว|ด้วย|ได้|ไหม|ครับ|ค่ะ|นะ|ซิ|สิ|เถอะ|ไป|ไว้|อีก|รอบ|ครั้ง|ก่อน|ดีกว่า|ต่อ|ค้าง|ตลอด|เดิม"
                r"|เหมือน|เมื่อกี้|แทน|พอ|ทิ้ง|ผม|ไม่|ใช่|เห้ย|ทั้งคู่|ซะ|เหอะ|สัก|เอ้ย|เอา|ละ|ๆ|\d|วินาที|นาที|ชั่วโมง|\W)+")
 NOT_A_THING = "สัก|ทั้ง|ยาว|ทิ้ง|อยู่|ไอ้|ตัว|อัน|หรือ|นาน|ถึง|จน|ให้|เอง|นะ"       # คำที่ตามหลัง เปิด/ปิด แต่ไม่ใช่ชื่อของ
 LAST_WORDS = r"(ให้|หน่อย|ที|เลย|ครับ|ค่ะ|คับ|นะ|ซิ|สิ|ด้วย|ได้ไหม|ไหม|แล้ว|ไว้|ดิ|เถอะ|\s)+$"
 SURE_DANGER = "ไฟแลบ|ประกายไฟ|เปลวไฟ|ไฟดูด|ไฟช็อต|ไฟไหม้|ไฟลุก"      # AI ว่าอันตรายและมีคำพวกนี้ ตัดไฟเลย ไม่ต้องคิดทวน
 KNOWN_NAME = {"พัดลม": "fan", "ไฟ(?!ฟ้า)": "light", "ปั๊ม": "pump", "usb": "usb"}
-ABOUT_POWER = "ค่าไฟ|กินไฟ|ใช้ไฟ|วัตต์|พีค|ชั่วโมง|นาที|วันนี้|เมื่อวาน|สัปดาห์|อาทิตย์|เดือน"      # คำที่แปลว่าถามเรื่องการใช้ไฟ
+ABOUT_POWER = "เปิดอยู่|ค่าไฟ|กินไฟ|ใช้ไฟ|วัตต์|พีค|ชั่วโมง|นาที|วันนี้|เมื่อวาน|สัปดาห์|อาทิตย์|เดือน"      # คำที่แปลว่าถามเรื่องสถานะหรือการใช้ไฟ
+ASK_NOW = (r"(อะไร|ไหน|กี่ตัว|กี่อย่าง|ปลั๊ก|อุปกรณ์).{0,12}(เปิด|ทำงาน)(อยู่|ค้าง|บ้าง)|"
+           r"(เปิด|ทำงาน)(อยู่|ค้าง).{0,10}(ไหม|มั้ย|อะไร|ไหน|บ้าง|ป่าว|เปล่า|หรือ|รึ)")      # ถามว่าตอนนี้อะไรเปิดอยู่
+NOT_NOW = "ที่ผ่านมา|ในรอบ|ตอนนั้น|เมื่อ|(?<!เ)ปิด"        # ถามเรื่องที่ผ่านไปแล้ว หรือเป็นคำสั่งปิด ไม่เข้าข้อบน
+SET_PRICE = "(เปลี่ยน|ปรับ|ตั้ง|แก้|ขึ้น|ลด).{0,15}(ค่าไฟ|หน่วยละ|ต่อหน่วย|ราคาไฟ).{0,15}(เป็น|=|หน่วยละ|บาท)|(ค่าไฟ|ราคาไฟ).{0,12}(เปลี่ยน|ปรับ|ตั้ง|ขึ้น)เป็น"     # สั่งตั้งราคาค่าไฟ
+# คำที่ไม่ใช่ชื่อของ เอาไว้ตัดออกตอนหาว่าคนถามถึงอะไร
+NOT_THING_WORDS = ("หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|สิบ|นาที|ชั่วโมง|ครึ่ง|หลัง|รอบ|ถ้า|แนะนำ|คำแนะนำ|เรื่อง|ควร|ปรับ|แม่ง|now|today|week|month|แล้ว|ล่ะ|ละ|ผม|เรา|ฉัน|หนู|กู|มึง|นาย|เธอ|บ้าน|โต๊ะ|ทดลอง|ห้อง|แลป|แล็บ|มัน|นั้น|นี้|ทั้งหมด|หมด|ทุกอย่าง|ทุกตัว|รวม|ทั้ง|อุปกรณ์|ปลั๊ก|ของ|ตัว|ไหน|อะไร|อันไหน|อัน|ใคร|สรุป|ยอด|การ|ค่า|ปริมาณ"
+                   "|ช่วย|บอก|ดู|เช็ก|เช็ค|เช็|ขอ|อยาก|รู้|ว่า|หน่อย|ให้|เท่าไหร่|เท่าไร|กี่|วัน|เดือน|อาทิตย์|สัปดาห์|ปี|ช่วง|ตอน|เช้า|บ่าย|เย็น(?<!ตู้เย็น)|เมื่อ|ที่|ผ่านมา|ล่าสุด|ก่อน|หน้า|ไป|มา|ได้|จะ|คือ|เป็น|มี|จาก|ใน|ต่อ|เฉลี่ย|นะ|ครับ|ค่ะ|คับ|จาร์วิส|jarvis|รายงาน|วิเคราะห์|ข้อมูล|พลังงาน|ไฟฟ้า|เปิด|ปิด|ใช้|กิน|ไฟ|เจ้า|สุด|มาก|เยอะ|น้อย|\\d+")
+ABOUT_DAY = "ใช้ไฟ|กินไฟ|ค่าไฟ|เสียไฟ|วัตต์|บาท|ใช้ไป|สรุป|ยอด|เปิดอะไร|อะไรเปิด|ตัวไหน|เปิดนาน"      # คำที่แปลว่าถามยอดของวันนั้น
 NO_ANSWER = r"ไม่มีข้อมูล|ดูข้อมูล|ขอคำแนะนำ|ยังไม่มี|ไม่ทราบ|ไม่แน่ใจ|ยังไม่ได้ทำ|[a-z]+_[a-z]+"       # คำที่แปลว่า AI ตอบไม่ได้
 
 SYSTEM_TEXT = """คุณคือ J.A.R.V.I.S. ผู้ช่วยวิศวกรประจำโต๊ะทดลอง สุภาพ กระชับ เรียกผู้ใช้ว่า เจ้านาย ตอบภาษาไทยสั้นๆ
@@ -77,6 +90,7 @@ FEELING = {"ร้อน": ("fan", "ON"), "หนาว": ("fan", "OFF"), "ม�
            "ต้นไม้ขาดน้ำ": ("pump", "ON"), "น้ำเยอะเกินไป": ("pump", "OFF"), "แบตหมด": ("usb", "ON"), "ไม่เกี่ยว": None}
 
 sure = 1                # AI มั่นใจในคำสั่งล่าสุดแค่ไหน 0 - 1
+asked_day = False       # ประโยคที่แล้วเพิ่งถามยอดของวันที่เจาะจงไหม
 waiting = None          # คำสั่งที่ถามยืนยันไปแล้ว รอเจ้านายตอบว่าใช่
 history = []            # บทสนทนาที่ผ่านมา ทำให้เข้าใจคำว่า "อันนั้น" "เอาใหม่"
 
@@ -93,7 +107,7 @@ def set_plugs(plugs):
         kind = [k for k in KIND if re.match(KIND[k], name) and k not in devices]
         d = kind[0] if kind else re.sub(r"\s", "", name)           # ของใหม่ใช้ชื่อมันเองเป็นรหัส
         watt = p.get("watt") or (board.KNOWN[d]["watt"] if kind else board.GUESS_WATT)
-        devices[d] = {"name": p["name"], "other": p.get("other", ""), "watt": watt, "plug": "ABCDEFGH"[i]}
+        devices[d] = {"name": p["name"], "other": p.get("other", ""), "watt": watt, "plug": "ABCDEFGH"[i], "hot": bool(p.get("hot"))}
         for word in [name] + bank.clean(p.get("other", "")).split(","):
             if word.strip():
                 WORD_OF.setdefault(re.escape(word.strip()), []).append(d)
@@ -279,16 +293,37 @@ def answer(text):
 
 def think(text):
     """ตอบ 1 ประโยค คืน (คำตอบ, รายการช่วงเวลาที่ไปดูข้อมูลมา)  0 = ค่าตอนนี้"""
-    global waiting, sure
+    global waiting, sure, asked_day
     looked = []
     text = plug_to_name(text)
 
     # ถ้าเพิ่งถามยืนยันไป ดูก่อนว่าเจ้านายตอบใช่หรือไม่ใช่
     old, waiting = waiting, None
+    time = re.search(r"([\d.]+) *(วินาที|วิ|นาที|ชั่วโมง|ชม)", bank.read_number(text))
+    if old and old.get("hot") and time and not re.search("ปิด|ไม่", text) and not named_devices(text):
+        unit = {"ว": "seconds", "น": "minutes", "ช": "hours"}[time[2][0]]       # ตอบมาเป็นเวลา ใช้เวลานั้นแทนที่เสนอไป
+        for c in old["calls"]:
+            c["amount"], c["unit"] = float(time[1]), unit
+        return do_calls(old["calls"], old["text"], "", looked), looked
     if old and re.match(YES, text.lower().strip()):
         return do_calls(old["calls"], old["text"], "", looked), looked
+    if old and old.get("hot") and re.match(NO, text.lower().strip()):
+        return "ได้ครับเจ้านาย งั้นยังไม่เปิดนะครับ", looked
     if old and re.match(NO, text.lower().strip()):
         return "ได้ครับเจ้านาย ผมยังไม่ได้ทำอะไร ลองบอกใหม่อีกทีได้เลย", looked
+
+    if re.search(SET_PRICE, text):      # เงินต้องไม่ผิด ให้คนกรอกเอง ไม่ให้ AI ตั้ง
+        return "ตั้งค่าไฟได้ที่หน้า การใช้ไฟ ช่อง ค่าไฟหน่วยละกี่บาท ครับเจ้านาย", looked
+
+    # ถามยอดไฟของวันที่เจาะจง โค้ดหาวันและตัวเลขให้ แล้ว AI ตอบจากยอดของวันนั้นเท่านั้น
+    before_day, asked_day = asked_day, False
+    spans = days.find_days(bank.read_number(text)) if before_day or re.search(ABOUT_DAY, text) else []
+    if spans != []:
+        asked_day = True                # ประโยคถัดไปถามต่อสั้นๆ ได้ เช่น "แล้ววันที่ 26 ล่ะ"
+        reply = answer_days(text, spans)
+        history.append([{"role": "user", "content": text}, {"role": "assistant", "content": json.dumps([{"tool": "talk", "reply": reply.split("\n")[0]}], ensure_ascii=False)},
+                        {"role": "user", "content": "(ผล: " + reply + ")"}])
+        return reply, looked
 
     # พิมพ์ "ใช่" เฉยๆ ทั้งที่เราไม่ได้ถามอะไรอยู่ ห้ามให้ AI เดาคำสั่งเอง
     asked = history and "ไหม" in history[-1][-1]["content"]
@@ -370,6 +405,10 @@ def think(text):
     # คนพูดว่าเปิด แต่ AI เลือกปิด (หรือกลับกัน) ให้เชื่อคนพูด
     if len(orders) == 1 and said_state(text):
         orders[0]["state"] = said_state(text)
+    # ถามว่าตอนนี้อะไรเปิดอยู่ ต้องไปดูที่บอร์ดก่อนเสมอ ห้าม AI ตอบเองจากความจำ
+    if len(calls) == 1 and calls[0]["tool"] == "talk" and re.search(ASK_NOW, text) and not re.search(NOT_NOW, text):
+        calls = [{"tool": "get_live_power"}]
+        plan = json.dumps(calls)
     # สั่งของที่ไม่ได้เสียบอยู่ ห้ามเดาเป็นของอื่น ถ้า AI มั่นใจว่าเป็นคำพิมพ์ผิดก็ยังต้องถามก่อน
     name = missing_name(text)
     gone = [c["device"] for c in orders if c["device"] not in [*board.DEVICES, "all"]]      # บ่นร้อน แต่ไม่มีพัดลม
@@ -398,7 +437,9 @@ def think(text):
         reply = do_calls(calls, text, known, looked)
 
         # AI แค่พูดว่าไม่รู้ หรือรับปากลอยๆ ทั้งที่อาจมีเครื่องมือให้ใช้ ให้เลือกเครื่องมือดูอีกที ถ้าจะสั่งอุปกรณ์ต้องถามก่อน
-        if talk and before < ASK_BELOW and (says_done(reply) or re.search(NO_ANSWER, reply)):
+        # หรือลอกคำตอบของเรื่องที่แล้วมาตอบ ทั้งที่คำถามใหม่ต้องไปดูที่บอร์ด
+        copied = history and reply[:20] in history[-1][-1]["content"]
+        if talk and (copied or (before < ASK_BELOW and (says_done(reply) or re.search(NO_ANSWER, reply)))):
             plan2 = ask_ai(messages, FORM_DO)
             calls = read_plan(plan2)
             order = any(c["tool"] in ("set_load_relay", "set_load_if") for c in calls)
@@ -422,7 +463,11 @@ def think(text):
 
 def do_calls(calls, text, known, looked):
     """ทำตามคำสั่งทีละอย่าง แล้วคืนคำตอบตามผลจริง"""
+    global waiting
     replies = []
+    hot = []                            # ของร้อนที่ยังไม่ได้บอกเวลา
+    if any("period" in c for c in calls):       # สรุปการใช้ไฟมีคำแนะนำอยู่แล้ว ไม่ต้องพูดซ้ำอีกรอบ
+        calls = [c for c in calls if c["tool"] != "talk"]
     for call in calls:
         name = call.pop("tool")
         if name == "talk" and bank.LOOK_UP in call["reply"]:
@@ -437,8 +482,13 @@ def do_calls(calls, text, known, looked):
             result = "คำสั่งนี้ผมยังไม่เข้าใจครับเจ้านาย เลยยังไม่ได้ทำ ลองบอกอีกแบบได้ไหม"
         if type(result) == dict:        # ได้ตัวเลขมา ให้ AI เล่าเป็นภาษาคน
             result = explain(text, result)
+        elif "เป็นของร้อน" in result:       # ยังไม่ได้เปิด เสนอเวลาไป แล้วรอเจ้านายตอบ
+            hot.append({**call, "tool": name, "amount": HOT_MINUTES, "unit": "minutes"})
         replies.append(result)
 
+    if hot:
+        waiting = {"calls": hot, "text": text, "hot": True}
+        replies.append("ให้ผม" + " แล้ว".join(tools.describe(c) for c in hot) + " เลยไหมครับ หรือจะเอากี่นาทีบอกได้เลย")
     return "\n".join(replies)
 
 
@@ -514,22 +564,91 @@ def explain(text, result):
     names_on = [board.DEVICES[d]["name"] for d in result.get("on", [])]
     said = [d["name"] for d in board.DEVICES.values() if d["name"] in reply]
     wrong_name = names_on and said and "กี่" not in text and not set(said) & set(names_on)
-    if made_up(reply, data + text) or wrong_name or (board.read()["on"] and re.search("ไม่มี.{0,15}เปิด", reply)):
+    # ถามว่าตอนนี้กินไฟเท่าไร แต่ AI ไปหยิบยอดของวันนี้มาตอบ
+    not_now = "power" in result and "ตอนนี้" in text and re.search("กินไฟ|ใช้ไฟ|วัตต์", text) and (
+        re.search("วัตต์ชั่วโมง|บาท", reply) or f"{result['power']:g}" not in re.findall(r"\d+(?:\.\d+)?", reply))
+    if made_up(reply, data + text) or wrong_name or not_now or (board.read()["on"] and re.search("ไม่มี.{0,15}เปิด", reply)):
         return tools.report(result) if "power" in result else tools.report(result) + "\n" + tools.report(board.read())
     return reply + problems
 
 
+def answer_days(text, spans):
+    """ตอบยอดของวันที่ถาม  ไม่มีข้อมูลก็บอกว่าไม่มี ไม่ส่งไปให้ AI เดา"""
+    if spans is None:
+        return "ผมหาวันที่นี้ในปฏิทินไม่เจอครับเจ้านาย ลองบอกใหม่ เช่น วันที่ 25 ธันวา"
+    results = []
+    for start, end in spans[:MAX_SPANS]:
+        want = [str(start + timedelta(days=i)) for i in range((end - start).days + 1)]
+        results.append(power_log.day_summary(days.thai_span(start, end), want))
+    if len(results) == 1:
+        return advise(text, results[0]) if results[0]["devices"] else tools.report(results[0])
+    reply = "\n".join(tools.report(r) for r in results)
+    have = sorted([r for r in results if r["devices"]], key=lambda r: r["total_wh"], reverse=True)
+    if len(have) > 1:                   # เทียบกันด้วยโค้ด AI ตัวเล็กลบเลขผิดบ่อย
+        reply = f"{have[0]['period']} ใช้ไฟมากสุด มากกว่า {have[-1]['period']} อยู่ {have[0]['total_wh'] - have[-1]['total_wh']:.2f} วัตต์ชั่วโมงครับเจ้านาย\n" + reply
+    return reply
+
+
+def unknown_thing(text, result):
+    """คนถามถึงของที่ไม่มีในข้อมูลไหม เช่น "ตู้เย็นใช้ไฟเท่าไหร่" คืนชื่อของนั้น ถ้าไม่มีคืนค่าว่าง"""
+    found = re.search("(.*?)(ใช้ไฟ|กินไฟ|ใช้ไป|กินไป|เปลืองไฟ)", days.cut_days(text))
+    if not found:
+        return ""
+    name = re.sub(NOT_THING_WORDS, " ", found[1]).split()
+    name = name[-1] if name else ""
+    have = [x["name"] for x in result["devices"]] + [w for d in board.DEVICES.values() for w in [d["name"], *d.get("other", "").split(",")]]
+    if len(name) < 2 or not re.fullmatch("[ก-๙a-zA-Z]+", name) or re.search("|".join(CALLED.values()), name.lower()):
+        return ""
+    return "" if any(w.strip() and (w.strip() in name or name in w) for w in have) else name
+
+
+def wrong_owner(reply, result):
+    """AI เอายอดของตัวหนึ่งไปบอกว่าเป็นของอีกตัวไหม: พูดยอดของตัวไหน ต้องมีชื่อตัวนั้นอยู่ในประโยคเดียวกัน"""
+    for part in reply.split("\n"):
+        for n in re.findall(r"(\d+(?:\.\d+)?) *วัตต์ชั่วโมง", part):
+            owner = [x["name"] for x in result["devices"] if x["wh"] == float(n)]
+            if owner and float(n) != result["total_wh"] and not any(name in part for name in owner):
+                return True
+    return False
+
+
+def saving_tip(name):
+    """หาวิธีประหยัดไฟของสิ่งนี้ ถ้าคลังความรู้ไม่มีข้อเฉพาะ ใช้คำแนะนำทั่วไป ห้ามหยิบของตัวอื่นมา"""
+    for d in KIND:
+        if re.match(KIND[d], name.lower()):
+            return bank.find_notes("วิธีประหยัดไฟ " + board.KNOWN[d]["name"]).split("\n")[0]
+    return OTHER_TIP
+
+
+def fix_unit(reply, result):
+    """AI ชอบพูด "วัตต์" ทั้งที่เลขนั้นเป็นวัตต์ชั่วโมง ให้โค้ดเติมหน่วยให้ถูก"""
+    watts = [x["watt"] for x in result["devices"]]
+    whs = [result["total_wh"], result["before_wh"], result.get("save_wh")] + [x["wh"] for x in result["devices"]]
+    return re.sub(r"(\d+(?:\.\d+)?) *วัตต์(?! *ชั่วโมง|-ชั่วโมง)",
+                  lambda m: f"{m[1]} วัตต์ชั่วโมง" if float(m[1]) in whs and float(m[1]) not in watts else m[0], reply)
+
+
 def advise(text, result):
     """สรุปการใช้ไฟรายวัน รายสัปดาห์ รายเดือน: AI ตอบและแนะนำ ส่วนตารางตัวเลขมาจากโค้ด"""
-    data = json.dumps(result, ensure_ascii=False)
-    tip = bank.find_notes("วิธีประหยัดไฟ " + result["devices"][0]["name"]).split("\n")[0]
-    reply = ask_ai([{"role": "system", "content": "คุณคือ J.A.R.V.I.S. ผู้ช่วยวิศวกร สุภาพ เรียกผู้ใช้ว่า เจ้านาย "
-                     "ประโยคแรกตอบคำถามจากข้อมูล ประโยคที่สองแนะนำวิธีใช้ 1 ข้อที่เข้ากับข้อมูลนี้ โดยใช้ความรู้ที่ให้ไป ห้ามคิดเลขเอง ห้ามเติมเรื่องที่ไม่มี "
-                     "(wh หน่วยวัตต์ชั่วโมง, baht หน่วยบาท, hours หน่วยชั่วโมง, before_wh คือช่วงก่อนหน้า, most คือตัวที่กินไฟมากสุดและเหตุผล, "
-                     "save_wh คือวัตต์ชั่วโมงที่ลดได้ใน 30 วัน ถ้าเปิดตัวนั้นน้อยลงวันละ 1 ชั่วโมง)"},
-                    {"role": "user", "content": f"ข้อมูล: {data}\nความรู้: {tip}\nคำถาม: {text}"}])
-    if made_up(reply, data + tip + text + " 1 30"):
-        return tools.report(result)
+    thing = unknown_thing(text, result)
+    if thing != "":                     # ไม่มีข้อมูลก็บอกตรงๆ ว่าไม่มี ไม่ส่งไปให้ AI เดา
+        return f"ผมไม่มีข้อมูลการใช้ไฟของ{thing}ครับเจ้านาย ที่มีคือ\n" + tools.report(result)
+    data = tools.report(result, more=False)     # ไม่ส่งช่วงเวลากับราคาไป AI ตัวเล็กชอบเอามาปนกับยอดรวม
+    # ให้ AI อ่านตารางเดียวกับที่คนเห็น มีหน่วยครบ จะได้ไม่เรียกหน่วยผิด
+    if result["devices"][0]["hours"] >= result.get("days", 1):       # เปิดเกินวันละ 1 ชั่วโมง ถึงจะแนะนำให้ลดวันละ 1 ชั่วโมงได้
+        data += f"\nถ้าเปิด{result['devices'][0]['name']}น้อยลงวันละ 1 ชั่วโมง 30 วันจะลดได้ {result['save_wh']} วัตต์ชั่วโมง"
+    tip = saving_tip(result["devices"][0]["name"])
+    reply = ask_ai([{"role": "system", "content": "คุณคือ J.A.R.V.I.S. ผู้ช่วยวิศวกร สุภาพ เรียกผู้ใช้ว่า เจ้านาย ตอบแค่ 2 ประโยคสั้นๆ ห้ามทำเป็นข้อๆ "
+                     "ประโยคแรกตอบคำถามจากข้อมูล ประโยคที่สองแนะนำวิธีใช้ 1 อย่างจากความรู้ที่ให้ไป ห้ามคิดเลขเอง ห้ามเติมเรื่องที่ไม่มี "
+                     "ไม่ต้องไล่ทีละอุปกรณ์ เพราะมีตารางต่อท้ายให้แล้ว"},
+                    {"role": "user", "content": f"ข้อมูล:\n{data}\nความรู้: {tip}\nคำถาม: {text}"}])
+    reply = re.sub(r"(?m)^\s*\d+[.)] +", "- ", reply)       # เลขข้อ 1. 2. 3. ไม่ใช่ตัวเลขที่แต่งขึ้น
+    if not re.search("ต่อวัน|วันละ|เฉลี่ย", text):       # ยอดนี้เป็นยอดรวม ไม่ใช่ยอดต่อวัน
+        reply = re.sub(" *(ต่อวัน|ต่อชั่วโมง|ต่อเดือน|ต่อครั้ง)", "", reply)
+    bad = made_up(reply, data + tip + text) or wrong_owner(reply, result)
+    if bad:                             # AI แต่งเลข ใช้คำแนะนำจากคลังความรู้ตรงๆ แทน
+        return tools.report(result) + "\nแนะนำ: " + tip.split(": ", 1)[1]
+    reply = fix_unit(reply.replace("หน่วยวัตต์", "วัตต์"), result)
     return reply.replace("**", "").replace("\n\n", "\n") + "\n" + tools.report(result)
 
 

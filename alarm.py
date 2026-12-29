@@ -17,6 +17,7 @@ KNOWLEDGE = {"fan": "พัดลม" + MOTOR, "pump": "ปั๊มน้ำ" +
 OTHER = " ถ้ากินไฟเกินปกติ อาจเป็นสายหรือขั้วต่อเริ่มลัดวงจร หรือตัวมันเองเริ่มเสีย"       # ของที่ผู้ใช้กรอกมาเอง
 
 last, count = "", 0         # อาการล่าสุด และเจอติดกันกี่วินาทีแล้ว
+trouble = None              # เหตุที่ยังไม่จบ ให้หน้าเว็บวาดภาพและเขียนข้อความให้ตรงกัน
 
 
 def tell_event(what, watt, devices):
@@ -28,7 +29,7 @@ def tell_event(what, watt, devices):
     if what == "over":
         return (f"⛔ บอร์ดตัดไฟทุกช่องแล้วครับเจ้านาย\n"
                 f"เกิดอะไรขึ้น: {names}กินไฟ {watt} วัตต์ ปกติแค่ {normal} วัตต์ และเกินลิมิต {LIMIT_WATT:.0f} วัตต์\n"
-                f"ทำไมต้องตัด: ไฟเกินขนาดนี้สายอาจร้อนจนไหม้ บอร์ดเลยตัดเองทันที แล้วล็อกไว้กันเผลอเปิดซ้ำ\n"
+                f"ทำไมต้องตัด: ไฟเกินขนาดนี้สายอาจร้อนจนละลายและมีควัน บอร์ดเลยตัดเองทันที แล้วล็อกไว้กันเผลอเปิดซ้ำ\n"
                 f"ทำอะไรต่อ: ถอดปลั๊ก หาสาเหตุ แล้วค่อยกดรีเซ็ตบอร์ด", know)
     if what == "too_much":
         return (f"⚠ {names}กินไฟผิดปกติครับเจ้านาย\n"
@@ -57,11 +58,13 @@ def tell_event(what, watt, devices):
 
 def check():
     """เรียกทุก 1 วินาทีหลังจดค่าไฟ คืนรายการเรื่องใหม่ที่ต้องบอกคน"""
-    global last, count
+    global last, count, trouble
     news = []
     while board.events:
         e = board.events.pop(0)
         news.append(tell_event(e["what"], e["watt"], e["on"]))
+        if e["what"] in ("over", "emergency"):
+            trouble = {"kind": e["what"], "devices": e["on"], "watt": e["watt"]}
 
     # ดูค่าไฟแถวล่าสุด ถ้าผิดปกติติดกันครบ 5 วินาที ให้เตือน 1 ครั้ง
     t, watt, devices = power_log.rows[-1]
@@ -70,4 +73,7 @@ def check():
     last = kind
     if kind not in ("", "over") and count == power_log.PROBLEM_SEC:
         news.append(tell_event(kind, watt, devices))
+        trouble = {"kind": kind, "devices": devices, "watt": watt}
+    if kind == "" and not board.locked:         # กลับมาปกติแล้ว
+        trouble = None
     return news
