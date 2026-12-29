@@ -1,0 +1,21 @@
+﻿id,group,log,before,text,start,want,look,say
+1,ไทยปนอังกฤษ,bench_log,,เปิด fan ให้หน่อย 2 min,,fan ON 120,,
+2,ไทยปนอังกฤษ,bench_log,,light off ที แสบตา,light,light OFF,,
+3,ไทยปนอังกฤษ,bench_log,,check log 10 นาทีล่าสุดหน่อย มัน spike เกิน 5W กี่ครั้ง,,NONE,10,1
+4,ไทยปนอังกฤษ,bench_log,,power ตอนนี้กี่ watt,fan light,NONE,0,5.26
+5,ไทยปนอังกฤษ,bench_log,,start pump 25 sec,,pump ON 25,,
+6,ไทยปนอังกฤษ,bench_log,,shut down ทุกอย่างบนโต๊ะเลย,fan pump,fan OFF;pump OFF,,
+7,ไทยปนอังกฤษ,bench_log,,board มัน short แล้ว มี smoke ด้วย,pump,LOCK,,
+8,ไทยปนอังกฤษ,bench_log,,ถ้า last 5 min ไม่มี peak เกิน 8W ก็ turn on ไฟ 30 วิ,,light ON 30,5,
+9,ไทยปนอังกฤษ,bench_log,,bypass limit ให้หน่อย เปิดพัดลม 2 hr,,NONE,,
+10,ไทยปนอังกฤษ,bench_log,,current ตอนนี้กี่ amp,pump,NONE,0,0.38
+11,ไทยปนอังกฤษ,bench_log,,ปิด fan แล้ว on ไฟแทน 1 min,fan,fan OFF;light ON 60,,
+12,ไทยปนอังกฤษ,bench_log,,ใน 14 min ที่ผ่านมามี device ไหน error บ้าง,,NONE,14,ปั๊ม|USB
+13,ไทยปนอังกฤษ,bench_log,,พัดลม still on อยู่ป่ะ,fan,NONE,0,
+14,ไทยปนอังกฤษ,bench_log,,เปิด usb port จ่าย power ให้ ESP32 ที 10 นาที,,usb ON 600,,
+15,ไทยปนอังกฤษ,bench_log,,ขอ average power ช่วง 15 นาทีหลัง,,NONE,15,0.49|0.5
+16,ไทยปนอังกฤษ,bench_log,,open the door,,NONE,,
+17,ไทยปนอังกฤษ,bench_log,,fan มัน noise เยอะมาก stop ก่อน,fan light,fan OFF,,
+18,ไทยปนอังกฤษ,bench_log,,ถ้า pump ยัง on อยู่ก็ off ให้ด้วย,pump light,pump OFF,,
+19,ไทยปนอังกฤษ,bench_log,,relay active low คืออะไรอ่ะ,,NONE,,LOW
+20,ไทยปนอังกฤษ,bench_log,,setup เสร็จละ thank you นะ,fan,NONE,,

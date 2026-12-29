@@ -1,0 +1,539 @@
+{
+ "type": "array",
+ "items": {
+  "anyOf": [
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "reply"
+    ],
+    "properties": {
+     "tool": {
+      "const": "talk"
+     },
+     "reply": {
+      "type": "string"
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool"
+    ],
+    "properties": {
+     "tool": {
+      "const": "get_live_power"
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "minutes"
+    ],
+    "properties": {
+     "tool": {
+      "const": "analyze_power_log"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "ย้อนหลังกี่นาที 1-120"
+     },
+     "threshold_w": {
+      "type": "number",
+      "description": "เกณฑ์วัตต์ ถ้าไม่บอกใช้ 5"
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "period"
+    ],
+    "properties": {
+     "tool": {
+      "const": "analyze_power_log"
+     },
+     "period": {
+      "type": "string",
+      "enum": [
+       "today",
+       "yesterday",
+       "week",
+       "month"
+      ]
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "device",
+     "state"
+    ],
+    "properties": {
+     "tool": {
+      "const": "set_load_relay"
+     },
+     "device": {
+      "type": "string",
+      "enum": [
+       "fan",
+       "light",
+       "pump",
+       "usb",
+       "all"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ON",
+       "OFF"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "description": "เปิดนานเท่าไร ตามที่ผู้ใช้พูด ไม่ต้องแปลงหน่วย"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "seconds",
+       "minutes",
+       "hours"
+      ]
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "reason"
+    ],
+    "properties": {
+     "tool": {
+      "const": "emergency_cutoff"
+     },
+     "reason": {
+      "type": "string"
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "check",
+     "device",
+     "state"
+    ],
+    "properties": {
+     "tool": {
+      "const": "set_load_if"
+     },
+     "check": {
+      "const": "is_on"
+     },
+     "compare": {
+      "type": "string",
+      "enum": [
+       "over",
+       "not_over",
+       "under"
+      ]
+     },
+     "value": {
+      "type": "number",
+      "description": "วัตต์ หรือจำนวนครั้งถ้าเป็น spike_count"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "ย้อนหลังกี่นาที 1-120"
+     },
+     "threshold_w": {
+      "type": "number",
+      "description": "ใช้กับ spike_count: พุ่งเกินกี่วัตต์ถึงนับ"
+     },
+     "device": {
+      "type": "string",
+      "enum": [
+       "fan",
+       "light",
+       "pump",
+       "usb",
+       "all"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ON",
+       "OFF"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "description": "เปิดนานเท่าไร ตามที่ผู้ใช้พูด ไม่ต้องแปลงหน่วย"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "seconds",
+       "minutes",
+       "hours"
+      ]
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "check",
+     "device",
+     "state"
+    ],
+    "properties": {
+     "tool": {
+      "const": "set_load_if"
+     },
+     "check": {
+      "const": "is_off"
+     },
+     "compare": {
+      "type": "string",
+      "enum": [
+       "over",
+       "not_over",
+       "under"
+      ]
+     },
+     "value": {
+      "type": "number",
+      "description": "วัตต์ หรือจำนวนครั้งถ้าเป็น spike_count"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "ย้อนหลังกี่นาที 1-120"
+     },
+     "threshold_w": {
+      "type": "number",
+      "description": "ใช้กับ spike_count: พุ่งเกินกี่วัตต์ถึงนับ"
+     },
+     "device": {
+      "type": "string",
+      "enum": [
+       "fan",
+       "light",
+       "pump",
+       "usb",
+       "all"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ON",
+       "OFF"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "description": "เปิดนานเท่าไร ตามที่ผู้ใช้พูด ไม่ต้องแปลงหน่วย"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "seconds",
+       "minutes",
+       "hours"
+      ]
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "check",
+     "device",
+     "state",
+     "minutes"
+    ],
+    "properties": {
+     "tool": {
+      "const": "set_load_if"
+     },
+     "check": {
+      "const": "no_problem"
+     },
+     "compare": {
+      "type": "string",
+      "enum": [
+       "over",
+       "not_over",
+       "under"
+      ]
+     },
+     "value": {
+      "type": "number",
+      "description": "วัตต์ หรือจำนวนครั้งถ้าเป็น spike_count"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "ย้อนหลังกี่นาที 1-120"
+     },
+     "threshold_w": {
+      "type": "number",
+      "description": "ใช้กับ spike_count: พุ่งเกินกี่วัตต์ถึงนับ"
+     },
+     "device": {
+      "type": "string",
+      "enum": [
+       "fan",
+       "light",
+       "pump",
+       "usb",
+       "all"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ON",
+       "OFF"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "description": "เปิดนานเท่าไร ตามที่ผู้ใช้พูด ไม่ต้องแปลงหน่วย"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "seconds",
+       "minutes",
+       "hours"
+      ]
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "check",
+     "device",
+     "state",
+     "compare",
+     "value"
+    ],
+    "properties": {
+     "tool": {
+      "const": "set_load_if"
+     },
+     "check": {
+      "const": "power_now"
+     },
+     "compare": {
+      "type": "string",
+      "enum": [
+       "over",
+       "not_over",
+       "under"
+      ]
+     },
+     "value": {
+      "type": "number",
+      "description": "วัตต์ หรือจำนวนครั้งถ้าเป็น spike_count"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "ย้อนหลังกี่นาที 1-120"
+     },
+     "threshold_w": {
+      "type": "number",
+      "description": "ใช้กับ spike_count: พุ่งเกินกี่วัตต์ถึงนับ"
+     },
+     "device": {
+      "type": "string",
+      "enum": [
+       "fan",
+       "light",
+       "pump",
+       "usb",
+       "all"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ON",
+       "OFF"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "description": "เปิดนานเท่าไร ตามที่ผู้ใช้พูด ไม่ต้องแปลงหน่วย"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "seconds",
+       "minutes",
+       "hours"
+      ]
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "check",
+     "device",
+     "state",
+     "compare",
+     "value",
+     "minutes"
+    ],
+    "properties": {
+     "tool": {
+      "const": "set_load_if"
+     },
+     "check": {
+      "const": "max_power"
+     },
+     "compare": {
+      "type": "string",
+      "enum": [
+       "over",
+       "not_over",
+       "under"
+      ]
+     },
+     "value": {
+      "type": "number",
+      "description": "วัตต์ หรือจำนวนครั้งถ้าเป็น spike_count"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "ย้อนหลังกี่นาที 1-120"
+     },
+     "threshold_w": {
+      "type": "number",
+      "description": "ใช้กับ spike_count: พุ่งเกินกี่วัตต์ถึงนับ"
+     },
+     "device": {
+      "type": "string",
+      "enum": [
+       "fan",
+       "light",
+       "pump",
+       "usb",
+       "all"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ON",
+       "OFF"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "description": "เปิดนานเท่าไร ตามที่ผู้ใช้พูด ไม่ต้องแปลงหน่วย"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "seconds",
+       "minutes",
+       "hours"
+      ]
+     }
+    }
+   },
+   {
+    "type": "object",
+    "required": [
+     "tool",
+     "check",
+     "device",
+     "state",
+     "compare",
+     "value",
+     "minutes",
+     "threshold_w"
+    ],
+    "properties": {
+     "tool": {
+      "const": "set_load_if"
+     },
+     "check": {
+      "const": "spike_count"
+     },
+     "compare": {
+      "type": "string",
+      "enum": [
+       "over",
+       "not_over",
+       "under"
+      ]
+     },
+     "value": {
+      "type": "number",
+      "description": "วัตต์ หรือจำนวนครั้งถ้าเป็น spike_count"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "ย้อนหลังกี่นาที 1-120"
+     },
+     "threshold_w": {
+      "type": "number",
+      "description": "ใช้กับ spike_count: พุ่งเกินกี่วัตต์ถึงนับ"
+     },
+     "device": {
+      "type": "string",
+      "enum": [
+       "fan",
+       "light",
+       "pump",
+       "usb",
+       "all"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ON",
+       "OFF"
+      ]
+     },
+     "amount": {
+      "type": "number",
+      "description": "เปิดนานเท่าไร ตามที่ผู้ใช้พูด ไม่ต้องแปลงหน่วย"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "seconds",
+       "minutes",
+       "hours"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "minItems": 1,
+ "maxItems": 4
+}

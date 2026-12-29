@@ -1,0 +1,164 @@
+"""
+เครื่องมือ 5 อย่างที่ AI เลือกใช้ได้ AI แค่เลือก ส่วนคนลงมือทำคือโค้ดในไฟล์นี้
+    get_live_power      ดูค่าไฟตอนนี้
+    analyze_power_log   วิเคราะห์ค่าไฟย้อนหลังเป็นนาที หรือสรุปรายวัน รายสัปดาห์ รายเดือน
+    set_load_relay      เปิดหรือปิดอุปกรณ์
+    set_load_if         เปิดหรือปิด ถ้าเงื่อนไขเป็นจริง
+    emergency_cutoff    ตัดไฟฉุกเฉิน
+"""
+import re
+
+import board
+import power_log
+from bank import clean
+
+# ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
+
+DEFAULT_SEC = 300       # ถ้าคนไม่บอกเวลา เปิดให้ 5 นาที
+
+# ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
+
+
+def set_load(args):
+    """เปิดหรือปิดอุปกรณ์ แล้วคืนคำตอบตามผลที่บอร์ดทำจริง"""
+    device = args["device"]
+    if device == "all":
+        devices = list(board.DEVICES)
+    elif device in board.DEVICES:
+        devices = [device]
+    else:
+        raise ValueError("ไม่มีอุปกรณ์นี้")
+    name = "ทุกอย่าง" if device == "all" else board.DEVICES[device]["name"]
+
+    if args["state"] == "OFF":
+        for d in devices:
+            board.turn_off(d)
+        return f"ปิด{name}แล้วครับเจ้านาย"
+    if args["state"] != "ON":
+        raise ValueError("state ต้องเป็น ON หรือ OFF")      # AI ส่งคำแปลกๆ มา ห้ามเผลอเปิด
+
+    # แปลงเวลาเป็นวินาที
+    sec = DEFAULT_SEC
+    if args.get("amount") is not None:
+        unit = {"seconds": 1, "minutes": 60, "hours": 3600}
+        sec = int(float(args["amount"]) * unit[args["unit"]])
+
+    for d in devices:
+        result = board.turn_on(d, sec)
+        if "locked" in result:
+            return "บอร์ดล็อกอยู่ครับเจ้านาย ต้องกดปุ่มรีเซ็ตบนบอร์ดก่อน"
+        if result != "OK":
+            return "เปิดนานเท่านั้นไม่ได้ครับเจ้านาย เปิดได้ครั้งละ 1 วินาทีถึง 1 ชั่วโมง"
+    time_text = f"{sec // 60} นาที" if sec % 60 == 0 else f"{sec} วินาที"
+    return f"เปิด{name} {time_text}แล้วครับเจ้านาย ครบเวลาจะปิดเอง"
+
+
+def check_condition(args, looked):
+    """โค้ดเช็กเงื่อนไขเอง ไม่ให้ AI เช็ก เพราะ AI เทียบตัวเลขผิดบ่อย"""
+    check = args["check"]
+    minutes = args.get("minutes") or 5          # คนไม่ได้บอกช่วงเวลา ใช้ 5 นาที
+
+    # เงื่อนไขที่ตอบแค่ ใช่ หรือ ไม่ใช่
+    if check == "is_on":
+        return args["device"] in board.read()["on"]
+    if check == "is_off":
+        return args["device"] not in board.read()["on"]
+    if check == "no_problem":
+        looked.append(minutes)
+        return power_log.summary(minutes, 5)["problems"] == []
+
+    # เงื่อนไขที่ต้องเทียบตัวเลข
+    if check == "power_now":
+        looked.append(0)
+        number = board.read()["power"]
+    elif check == "max_power":
+        looked.append(minutes)
+        number = power_log.summary(minutes, 5)["max_w"]
+    elif check == "spike_count":
+        looked.append(minutes)
+        number = power_log.summary(minutes, args.get("threshold_w", 5))["spike_count"]
+    else:
+        raise ValueError("ไม่รู้จักเงื่อนไขนี้")
+
+    if args["compare"] == "over":
+        return number > args["value"]
+    if args["compare"] == "under":
+        return number < args["value"]
+    if args["compare"] == "not_over":
+        return number <= args["value"]
+    raise ValueError("ไม่รู้จักวิธีเทียบนี้")
+
+
+def use_tool(name, args, looked, text=""):
+    """ทำตามเครื่องมือที่ AI เลือก คืนข้อความ (สั่งงานเสร็จแล้ว) หรือ dict (ตัวเลขให้ AI เอาไปตอบ)"""
+    if name == "get_live_power":
+        looked += [0, "today"]
+        now = board.read()
+        # แถมยอดวันนี้กับค่าปกติของแต่ละตัว เผื่อคนถามว่า "วันนี้ใช้ไปเท่าไหร่" หรือ "พัดลมกินกี่แอมป์"
+        today = power_log.period_summary("today")
+        now["today"] = f"{today['total_wh']} วัตต์ชั่วโมง {today['baht']} บาท"
+        now["normal"] = {d["name"]: f"{d['watt']} วัตต์ {d['watt'] / power_log.VOLT:.2f} แอมป์" for d in board.DEVICES.values()}
+        return now
+
+    if name == "analyze_power_log" and "period" in args:
+        looked.append(args["period"])
+        return power_log.period_summary(args["period"])
+
+    if name == "analyze_power_log":
+        minutes = args.get("minutes") or 5
+        looked.append(minutes)
+        # เกณฑ์นับไฟพุ่ง ใช้เลขวัตต์ที่คนพูดถึง ถ้าไม่ได้พูดใช้ 5
+        found = re.findall(r"(\d+(?:\.\d+)?) *วัตต์", clean(text))
+        over_watt = float(found[0]) if found else 5
+        return power_log.summary(minutes, args.get("threshold_w", over_watt))
+
+    if name == "set_load_relay":
+        return set_load(args)
+
+    if name == "set_load_if":
+        if check_condition(args, looked):
+            return "ตรงเงื่อนไข " + set_load(args)
+        return "ไม่ตรงเงื่อนไข ผมเลยไม่ได้ทำอะไรครับเจ้านาย"
+
+    if name == "emergency_cutoff":
+        names = power_log.thai_names(board.read()["on"]) or "ไม่มี"
+        board.emergency()
+        return (f"ตัดไฟทุกช่องและล็อกแล้วครับเจ้านาย\nเกิดอะไรขึ้น: เจ้านายบอกว่า \"{text}\" ตอนนั้นเปิดอยู่: {names}\n"
+                "ทำไมถึงทำแบบนี้: ฟังแล้วเข้าข่ายอันตราย ตัดไฟก่อนปลอดภัยกว่ารอถาม แล้วล็อกไว้กันเผลอเปิดซ้ำ\n"
+                "ทำอะไรต่อ: ออกห่างจากอุปกรณ์ ถ้ามีไฟไหม้หรือคนเจ็บให้เรียกคนช่วย พอปลอดภัยแล้วค่อยกดปุ่มรีเซ็ตบนบอร์ด")
+
+    raise ValueError("ไม่มีเครื่องมือนี้")
+
+
+def describe(call):
+    """แปลงคำสั่งเป็นภาษาคน ไว้ถามยืนยัน"""
+    name = "ทุกอย่าง" if call["device"] == "all" else board.DEVICES[call["device"]]["name"]
+    text = ("เปิด" if call["state"] == "ON" else "ปิด") + name
+    if call["state"] == "ON" and call.get("amount") is not None:
+        unit = {"seconds": "วินาที", "minutes": "นาที", "hours": "ชั่วโมง"}
+        text += f" {call['amount']:g} {unit.get(call.get('unit'), '')}"
+    if call["tool"] == "set_load_if":
+        text += " เฉพาะเมื่อเงื่อนไขที่บอกเป็นจริง"
+    return text
+
+
+def report(r):
+    """รายงานตัวเลขด้วยโค้ดเอง ใช้ตอนเจออาการเสีย หรือตอนที่ AI ตอบเลขผิด"""
+    if "power" in r:
+        names = power_log.thai_names(r["on"]) or "ไม่มี"
+        return f"ตอนนี้ใช้ไฟ {r['power']} วัตต์ {r['current']} แอมป์ อุปกรณ์ที่เปิดอยู่: {names} ครับเจ้านาย"
+    if "period" in r:
+        if r["devices"] == []:
+            return f"{r['period']} ยังไม่มีข้อมูลการใช้ไฟครับเจ้านาย"
+        text = f"สรุป {r['period']}: ใช้ไฟ {r['total_wh']} วัตต์ชั่วโมง ประมาณ {r['baht']} บาท (ช่วงก่อนหน้า {r['before_wh']} วัตต์ชั่วโมง)"
+        for x in r["devices"]:
+            text += f"\n- {x['name']} เปิด {x['hours']} ชั่วโมง ใช้ {x['wh']} วัตต์ชั่วโมง (เฉลี่ย {x['watt']} วัตต์ {x['amp']} แอมป์)"
+        return text + f"\nกินไฟมากสุด: {r['most']}"
+    text = ""
+    if r["problems"]:
+        text = "พบอาการผิดปกติครับเจ้านาย\n" + "\n".join("- " + p for p in r["problems"]) + "\n"
+    text += (f"เฉลี่ย {r['avg_w']} วัตต์ สูงสุด {r['max_w']} วัตต์ เมื่อ {r['peak_time']} พุ่งเกินเกณฑ์ {r['spike_count']} ครั้ง "
+             f"ใช้ไฟไป {r['energy_wh']} วัตต์ชั่วโมง ค่าไฟ {r['cost_baht']} บาท")
+    for name in r["on_minutes"]:
+        text += f" {name}เปิดไป {r['on_minutes'][name]} นาที"
+    return text

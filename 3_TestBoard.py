@@ -1,0 +1,190 @@
+"""
+ทดสอบกฎความปลอดภัยของบอร์ด และส่วนที่โค้ดคิดแทน AI ไม่ต้องเปิด AI
+ถ้าไม่มี error แปลว่าผ่านทุกข้อ
+"""
+import tempfile
+import json
+
+import alarm
+import bank
+import board
+import power_log
+import jarvis
+from tools import check_condition, use_tool
+
+now = 0
+board.clock = lambda: now       # ใช้นาฬิกาปลอม จะได้ไม่ต้องรอจริง
+
+# กฎ 1: เวลาต้องอยู่ในช่วง 1 - 3600
+for sec in [0, -5, 3601, 2.5]:
+    assert board.turn_on("fan", sec) == "REJECTED_BY_FIRMWARE: duration out of range"
+assert board.turn_on("fan", 3600) == "OK"
+assert board.turn_on("tv", 10) == "REJECTED_BY_FIRMWARE: unknown device"
+
+# ครบเวลาแล้วต้องปิดเอง และไม่ไปปิดช่องอื่น
+board.turn_on("fan", 5)
+board.turn_on("light", 9)
+now = 4
+assert board.read()["on"] == ["fan", "light"]
+now = 5
+assert board.read()["on"] == ["light"]
+
+# เปิดครบ 4 ช่องต้องไม่เกินลิมิต
+for d in board.DEVICES:
+    board.turn_on(d, 60)
+assert len(board.read()["on"]) == 4
+
+# กฎ 2 และ 3: ไฟเกินต้องตัดทุกช่องและล็อก เปิดไม่ได้จนกว่าจะกดปุ่ม
+board.extra_watt = 9
+assert board.read()["on"] == []
+assert board.turn_on("fan", 60) == "REJECTED_BY_FIRMWARE: locked"
+board.press_reset()
+assert board.turn_on("fan", 60) == "OK"
+
+# กฎ 4: คอมเงียบเกิน 10 วินาที ต้องปิดเอง
+now = 16
+assert board.read()["on"] == []
+print("ผ่าน: กฎของบอร์ด")
+
+# แปลงหน่วยเวลา และห้ามพูดว่าเปิดแล้วถ้าบอร์ดไม่ให้เปิด
+use_tool("set_load_relay", {"device": "light", "state": "ON", "amount": 2, "unit": "minutes"}, [])
+assert board.off_at["light"] == now + 120
+use_tool("set_load_relay", {"device": "all", "state": "OFF"}, [])
+assert "ไม่ได้" in use_tool("set_load_relay", {"device": "fan", "state": "ON", "amount": 3, "unit": "hours"}, [])
+assert board.read()["on"] == []
+
+# AI ส่งคำสั่งที่ไม่รู้จัก ห้ามเผลอเปิดอะไร
+for bad in [{"device": "fan", "state": "OPEN"}, {"device": "tv", "state": "ON"}, {"state": "ON"},
+            {"device": "fan", "state": "ON", "amount": 5, "unit": "days"}, {"device": "fan", "state": "ON", "amount": "abc"}]:
+    try:
+        use_tool("set_load_relay", bad, [])
+    except (KeyError, TypeError, ValueError):
+        pass
+    assert board.read()["on"] == []
+print("ผ่าน: แปลงเวลา และคำสั่งแปลกๆ")
+
+# เช็กเงื่อนไขจากข้อมูลที่รู้คำตอบ (15 นาทีล่าสุด สูงสุด 9.2, 5 นาทีล่าสุด สูงสุด 7.1 เกิน 5 วัตต์ 2 ครั้ง)
+power_log.load("questions/power_log.csv")
+assert check_condition({"check": "max_power", "minutes": 15, "compare": "not_over", "value": 9}, []) == False
+assert check_condition({"check": "max_power", "minutes": 5, "compare": "not_over", "value": 8}, []) == True
+assert check_condition({"check": "spike_count", "minutes": 5, "compare": "over", "value": 2}, []) == False
+assert check_condition({"check": "no_problem", "minutes": 30}, []) == True
+print("ผ่าน: เช็กเงื่อนไข")
+
+# หาอาการผิดปกติ (ในไฟล์นี้แกล้งใส่ไว้ 3 อย่าง: ปั๊มติดขัด, สาย USB หลุด, ไฟไหลทั้งที่ปิดหมด)
+power_log.load("questions/bench_log.csv")
+problems = power_log.summary(30, 5)["problems"]
+assert len(problems) == 3
+assert "ปั๊มน้ำกินไฟเกินปกติ" in problems[0]
+assert "ช่อง USBเปิดอยู่แต่แทบไม่กินไฟ" in problems[1]
+assert "ปิดหมดแล้วแต่ยังมีไฟไหล" in problems[2]
+print("ผ่าน: หาอาการผิดปกติ")
+
+# สรุปรายวัน รายเดือน: เปิดไฟกับพัดลมพร้อมกัน 1 ชั่วโมง ไฟรวม 5.26 วัตต์ ต้องแบ่งได้ 3.0 กับ 2.26
+power_log.daily.clear()
+assert power_log.period_summary("month")["devices"] == []
+for i in range(3600):
+    power_log.add_daily("2026-12-28", 5.26, ["fan", "light"])
+power_log.add_daily("2026-12-29", 0, [])
+r = power_log.period_summary("today")
+assert r["total_wh"] == 5.3 and r["devices"][0] == {"name": "ไฟส่องโต๊ะ", "hours": 1.0, "wh": 3.0, "watt": 3.0, "amp": 0.6}
+power_log.add_daily("2026-12-29", 3, ["light"])
+r = power_log.period_summary("today")
+assert r["total_wh"] == 0 and r["before_wh"] == 5.3             # วันใหม่เริ่มนับใหม่ ของเก่าไปอยู่ช่วงก่อนหน้า
+
+# ไฟล์ค่าไฟต้องไม่โตไปเรื่อยๆ และเปิดโปรแกรมใหม่แล้วข้อมูลต้องยังอยู่
+with tempfile.TemporaryDirectory() as folder:
+    path = folder + "/power.csv"
+    power_log.KEEP_ROWS = 100
+    power_log.rows.clear()
+    power_log.daily.clear()
+    for i in range(3701):
+        power_log.add(2.26, ["fan"], path)
+    assert len(power_log.rows) == 101 and len(open(path).readlines()) == 102
+    assert abs(sum(x[0] for x in power_log.daily.values()) - 3701) == 0
+    power_log.load(path)
+    power_log.load_daily(folder + "/daily.csv")
+    assert len(power_log.rows) == 101 and sum(x[0] for x in power_log.daily.values()) >= 3600
+print("ผ่าน: สรุปรายวันรายเดือน")
+
+# กัน AI โม้และแต่งตัวเลข
+assert jarvis.check_talk("เปิดพัดลมแล้วครับเจ้านาย", "").startswith("ผมยังไม่ได้ทำอะไร")
+assert jarvis.check_talk("ตอนนี้ใช้ไฟ 7 วัตต์ครับ", "").startswith("เรื่องนี้ผมไม่แน่ใจ")
+assert jarvis.check_talk("ยินดีครับเจ้านาย", "") == "ยินดีครับเจ้านาย"
+for e in bank.EXAMPLES:                       # คำตอบที่ถูกในคลัง ต้องไม่โดนจับว่าโม้
+    for call in json.loads(e["do"]):
+        assert call["tool"] != "talk" or not jarvis.says_done(call["reply"]), e["do"]
+assert jarvis.says_done("เปิดพัดลมได้ครับเจ้านาย")
+assert jarvis.says_done("ผมเปิดไฟแล้วครับเจ้านาย แต่แสงอาจไม่สว่างพอ")
+assert jarvis.says_done("ผมเปิดพัดลมครับเจ้านาย") and jarvis.says_done("ผมจะลองเปิดไฟอีกครั้งครับ")
+assert jarvis.says_done("ขอโทษครับเจ้านาย ผมจะเช็คดูทันที")
+assert not jarvis.says_done("ผมเปิดประตูไม่ได้ครับ") and not jarvis.says_done("เปิดได้ครั้งละ 1 ชั่วโมงครับ")
+print("ผ่าน: กันโม้และแต่งตัวเลข")
+
+# คลังตัวอย่างต้องแปลงเป็น JSON ได้ครบ และใช้ได้กับบอร์ดจริงทุกคำสั่ง
+for e in bank.EXAMPLES:
+    for call in json.loads(e["do"]):
+        name = call.pop("tool")
+        if name != "talk":
+            use_tool(name, call, [])
+            board.press_reset()
+print("ผ่าน: คลังตัวอย่างทั้ง", len(bank.EXAMPLES), "ประโยค")
+
+# พจนานุกรมแปลคำอังกฤษ คำย่อ คำหยาบ
+assert "เปิด" in bank.clean("turn on fan 5 min") and "พัดลม 5 นาที" in bank.clean("turn on fan 5 min")
+assert bank.clean("ร้อนนนน") == "ร้อน"
+assert bank.clean("เปิด 10 วินาที") == "เปิด 10 วินาที"
+assert bank.read_number("เปิดพัดลมสิบห้าวินาที") == "เปิดพัดลม15วินาที"
+assert bank.read_number("ห้ามเปิดนาน") == "ห้ามเปิดนาน"
+print("ผ่าน: พจนานุกรม")
+
+# เกิดเหตุแล้วต้องอธิบายได้ และตัวเลขต้องตรงกับที่วัดได้
+board.events.clear()
+board.press_reset()
+board.turn_on("fan", 60)
+board.extra_watt = 9
+board.read()
+power_log.rows.append((0, 0, []))
+text, know = alarm.check()[0]
+assert "11.26 วัตต์" in text and "พัดลม" in text and "เกินลิมิต 10" in text and "มอเตอร์" in know
+assert alarm.check() == []                      # บอกครั้งเดียวพอ
+board.press_reset()
+said = []
+for i in range(8):                              # พัดลมติดขัด ต้องเตือนครั้งเดียวตอนครบ 5 วินาที
+    power_log.rows.append((i, 6.26, ["fan"]))
+    said.append(len(alarm.check()))
+assert said == [0, 0, 0, 0, 1, 0, 0, 0]
+print("ผ่าน: อธิบายเหตุการณ์")
+
+# ไม่มั่นใจต้องถามก่อน ยังห้ามทำ พอเจ้านายตอบว่าใช่ค่อยทำ (ใช้ AI ปลอม จะได้ไม่ต้องเปิด AI)
+ai_sure = 0.4
+
+
+def fake_ai(messages, form=None):
+    jarvis.sure = ai_sure
+    return plan
+
+
+jarvis.ask_ai = fake_ai
+jarvis.ASK_BELOW = 0.5
+now = 0
+board.press_reset()
+plan = '[{"tool": "set_load_relay", "device": "fan", "state": "ON", "amount": 10, "unit": "minutes"}]'
+assert jarvis.answer("ปเดิพลม10")[0] == "เจ้านายหมายถึงให้ผมเปิดพัดลม 10 นาที ใช่ไหมครับ"
+assert board.on["fan"] == False
+jarvis.answer("ใช่ครับ")
+assert board.on["fan"] == True and board.off_at["fan"] == 600
+board.press_reset()
+jarvis.answer("ปเดิพลม10")
+jarvis.answer("ไม่ใช่")
+assert board.on["fan"] == False and jarvis.waiting is None
+plan = '[{"tool": "emergency_cutoff", "reason": "ไฟไหม้"}]'
+jarvis.answer("ไฟไหม้")
+assert board.locked                             # เรื่องอันตรายไม่ถาม ตัดเลย
+board.press_reset()
+ai_sure = 0.1
+jarvis.answer("open the door")
+assert not board.locked                         # AI งงจัด ถามก่อน ไม่ตัดไฟมั่ว
+jarvis.answer("ใช่")
+assert board.locked
+print("ผ่าน: ไม่มั่นใจให้ถามก่อน")
