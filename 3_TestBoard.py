@@ -243,4 +243,14 @@ jarvis.history.clear()
 plan = '[{"tool": "set_load_relay", "device": "fan", "state": "ON"}]'
 assert "ไม่มีอะไรรอยืนยัน" in jarvis.answer("ใช่ครับ")[0]
 assert not board.on["fan"] and jarvis.waiting is None
+# "เปิดจอ" ต้องไม่กลายเป็นปิดไฟ และ "เปิดค้างไว้" ต้องไม่โดนปฏิเสธ
+assert jarvis.not_on_table("เปิดจอ") and jarvis.not_on_table("ปิดตู้เย็นที")
+assert not any(jarvis.not_on_table(t) for t in ["เปิดเลย", "ปิดมันที", "เปิดพัดลท", "เปิดตัวนั้นที", "ร้อนจัง"])
+assert jarvis.said_state("เปิดไฟ") == "ON" and jarvis.said_state("ปิดไฟ") == "OFF" and jarvis.said_state("ไม่ต้องเปิด") == ""
+board.press_reset()
+jarvis.waiting = None
+jarvis.history.clear()
+ai_sure = 0.3
+plan = '[{"tool": "set_load_relay", "device": "light", "state": "OFF"}]'
+assert "ไม่มีบนโต๊ะ" in jarvis.answer("เปิดจอ")[0] and jarvis.waiting is None
 print("ผ่าน: ไม่มั่นใจให้ถามก่อน")
