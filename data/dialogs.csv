@@ -1,0 +1,13 @@
+﻿before,before_do,text,do
+เปิดปั๊ม 10 นาที,"[{""tool"": ""set_load_relay"", ""device"": ""pump"", ""state"": ""ON"", ""amount"": 10, ""unit"": ""minutes""}]",ขอเป็น 15 นาทีแทน,"[{""tool"": ""set_load_relay"", ""device"": ""pump"", ""state"": ""ON"", ""amount"": 15, ""unit"": ""minutes""}]"
+เปิดไฟ 2 ชั่วโมง,"[{""tool"": ""set_load_relay"", ""device"": ""light"", ""state"": ""ON"", ""amount"": 2, ""unit"": ""hours""}]",งั้นขอแค่ครึ่งชั่วโมงพอ,"[{""tool"": ""set_load_relay"", ""device"": ""light"", ""state"": ""ON"", ""amount"": 30, ""unit"": ""minutes""}]"
+เปิดช่อง USB 3 ชั่วโมง,"[{""tool"": ""set_load_relay"", ""device"": ""usb"", ""state"": ""ON"", ""amount"": 3, ""unit"": ""hours""}]",ลดเหลือ 50 นาทีก็พอ,"[{""tool"": ""set_load_relay"", ""device"": ""usb"", ""state"": ""ON"", ""amount"": 50, ""unit"": ""minutes""}]"
+เปิดไฟ 8 นาที,"[{""tool"": ""set_load_relay"", ""device"": ""light"", ""state"": ""ON"", ""amount"": 8, ""unit"": ""minutes""}]",ปั๊มด้วย เวลาเท่ากันเลย,"[{""tool"": ""set_load_relay"", ""device"": ""pump"", ""state"": ""ON"", ""amount"": 8, ""unit"": ""minutes""}]"
+เปิดพัดลม 25 นาที,"[{""tool"": ""set_load_relay"", ""device"": ""fan"", ""state"": ""ON"", ""amount"": 25, ""unit"": ""minutes""}]",ช่อง USB ก็เอาเหมือนกัน,"[{""tool"": ""set_load_relay"", ""device"": ""usb"", ""state"": ""ON"", ""amount"": 25, ""unit"": ""minutes""}]"
+เปิดพัดลม,"[{""tool"": ""set_load_relay"", ""device"": ""fan"", ""state"": ""ON""}]",ไม่เอาแล้ว ปิดเถอะ,"[{""tool"": ""set_load_relay"", ""device"": ""fan"", ""state"": ""OFF""}]"
+เปิดปั๊ม 20 วินาที,"[{""tool"": ""set_load_relay"", ""device"": ""pump"", ""state"": ""ON"", ""amount"": 20, ""unit"": ""seconds""}]",หยุดมันได้แล้ว,"[{""tool"": ""set_load_relay"", ""device"": ""pump"", ""state"": ""OFF""}]"
+ปิดไฟ,"[{""tool"": ""set_load_relay"", ""device"": ""light"", ""state"": ""OFF""}]",เปิดใหม่ดีกว่า,"[{""tool"": ""set_load_relay"", ""device"": ""light"", ""state"": ""ON""}]"
+10 นาทีล่าสุดกินไฟสูงสุดเท่าไหร่,"[{""tool"": ""analyze_power_log"", ""minutes"": 10}]",แล้วย้อนไป 50 นาทีล่ะ,"[{""tool"": ""analyze_power_log"", ""minutes"": 50}]"
+วันนี้ใช้ไฟไปเท่าไหร่,"[{""tool"": ""analyze_power_log"", ""period"": ""today""}]",แล้วของเมื่อวานล่ะ,"[{""tool"": ""analyze_power_log"", ""period"": ""yesterday""}]"
+สรุปสัปดาห์นี้ให้หน่อย,"[{""tool"": ""analyze_power_log"", ""period"": ""week""}]",ทั้งเดือนล่ะ,"[{""tool"": ""analyze_power_log"", ""period"": ""month""}]"
+ตอนนี้กินไฟเท่าไหร่,"[{""tool"": ""get_live_power""}]",งั้นปิดปั๊มเลย,"[{""tool"": ""set_load_relay"", ""device"": ""pump"", ""state"": ""OFF""}]"

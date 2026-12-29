@@ -28,12 +28,17 @@ URL = "http://127.0.0.1:11434/api/chat"     # Ollama ในเครื่อง
 # แล้วใส่ API key ไว้ในตัวแปรของเครื่องชื่อ AI_KEY ห้ามเขียน key ลงในไฟล์นี้ เพราะไฟล์นี้ขึ้น GitHub
 REMEMBER = 3                                # จำบทสนทนาก่อนหน้ากี่ประโยค
 ASK_BELOW = 0.7                             # มั่นใจต่ำกว่านี้ให้ถามยืนยันก่อน (0 - 1)
-CUT_NOW = 0.8           # ตัดไฟฉุกเฉิน ถ้ามั่นใจถึงนี้ตัดเลย ต่ำกว่านี้ให้ AI คิดทวนอีกรอบก่อน (is_danger)
+GUESS_ABOVE = 0.5       # ความรู้สึกที่เดาได้ ต้องมั่นใจถึงนี้ถึงจะเอามาใช้
+CUT_NOW = 0.95          # ตัดไฟฉุกเฉิน ถ้ามั่นใจถึงนี้ตัดเลย ต่ำกว่านี้ให้ AI คิดทวนอีกรอบก่อน (is_danger)
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
 YES = r"(ใช่|ช่าย|ชั่ย|เออ|อือ|อืม|ถูก|ตามนั้น|จัดไป|โอเค|ครับ|ค่ะ|yes|ok|y$)(?!.*(ไม่|แต่))"      # คำที่แปลว่าใช่
 NO = r"(ไม่ใช่|ไม่|เปล่า|no$)\W*(ครับ|ค่ะ|อ่ะ|นะ)*$"
+
+SURE_DANGER = "ไฟแลบ|ประกายไฟ|เปลวไฟ|ไฟดูด|ไฟช็อต|ไฟไหม้|ไฟลุก"      # AI ว่าอันตรายและมีคำพวกนี้ ตัดไฟเลย ไม่ต้องคิดทวน
+ABOUT_POWER = "ค่าไฟ|กินไฟ|ใช้ไฟ|วัตต์|พีค|ชั่วโมง|นาที|วันนี้|เมื่อวาน|สัปดาห์|อาทิตย์|เดือน"      # คำที่แปลว่าถามเรื่องการใช้ไฟ
+NO_ANSWER = r"ไม่มีข้อมูล|ดูข้อมูล|ขอคำแนะนำ|ยังไม่มี|ไม่ทราบ|ไม่แน่ใจ|ยังไม่ได้ทำ|[a-z]+_[a-z]+"       # คำที่แปลว่า AI ตอบไม่ได้
 
 SYSTEM = """คุณคือ J.A.R.V.I.S. ผู้ช่วยวิศวกรประจำโต๊ะทดลอง สุภาพ กระชับ เรียกผู้ใช้ว่า เจ้านาย ตอบภาษาไทยสั้นๆ
 บนโต๊ะมีของ 4 อย่าง: fan=พัดลม light=ไฟส่องโต๊ะ pump=ปั๊มน้ำ usb=ช่องจ่ายไฟ USB และมิเตอร์วัดไฟรวม
@@ -60,6 +65,11 @@ DANGER = """คนที่นั่งหน้าโต๊ะทดลอง�
 
 # แบบที่ห้ามตัดไฟฉุกเฉินอย่างเดียว ใช้ตอนคิดทวนแล้วว่าไม่อันตราย
 FORM_SAFE = {**FORM, "items": {"anyOf": [x for x in FORM["items"]["anyOf"] if x["properties"]["tool"]["const"] != "emergency_cutoff"]}}
+
+# AI ตัวเล็กไม่เก่งเรื่องคำพูดอ้อม แต่เก่งเรื่องเดาความรู้สึก เลยให้เดาความรู้สึกก่อน แล้วค่อยแปลงเป็นคำสั่ง
+FEELING = {"ร้อน": ("fan", "ON"), "หนาว": ("fan", "OFF"), "มืด": ("light", "ON"), "สว่างเกินไป": ("light", "OFF"),
+           "ต้นไม้ขาดน้ำ": ("pump", "ON"), "น้ำเยอะเกินไป": ("pump", "OFF"), "แบตหมด": ("usb", "ON"), "ไม่เกี่ยว": None}
+DEVICE_WORDS = "พัดลม|ไฟ|ปั๊ม|usb|ทุกอย่าง|ทั้งหมด|ให้หมด"     # ถ้าพูดชื่อของตรงๆ อยู่แล้ว ไม่ต้องเดาความรู้สึก
 
 sure = 1                # AI มั่นใจในคำสั่งล่าสุดแค่ไหน 0 - 1
 waiting = None          # คำสั่งที่ถามยืนยันไปแล้ว รอเจ้านายตอบว่าใช่
@@ -139,6 +149,17 @@ def is_danger(text):
     return "ปลอดภัย" not in reply        # ถ้า AI ไม่ตอบ ถือว่าอันตรายไว้ก่อน
 
 
+def guess_feeling(text):
+    """ให้ AI เดาว่าคนที่บ่นอ้อมๆ กำลังรู้สึกอะไร คืนคำสั่งที่น่าจะช่วยได้ ถ้าไม่เกี่ยวกับของบนโต๊ะคืน None"""
+    messages = [{"role": "system", "content": "คนที่นั่งโต๊ะทดลองพูดประโยคนี้ เขากำลังเจอปัญหาอะไร เลือก 1 คำ: "
+                 + " / ".join(FEELING) + "\nไม่เกี่ยว = คุยเล่นหรือบ่นเรื่องอื่น"}]
+    for f in bank.FEELINGS:
+        messages += [{"role": "user", "content": f["text"]}, {"role": "assistant", "content": json.dumps(f["feeling"], ensure_ascii=False)}]
+    messages.append({"role": "user", "content": bank.clean(text)})
+    found = FEELING.get(ask_ai(messages, {"enum": list(FEELING)}).strip('" \n'))
+    return {"tool": "set_load_relay", "device": found[0], "state": found[1]} if found else None
+
+
 def answer(text):
     """ช่องทางเดียวที่ใช้คุยกับ JARVIS ส่งข้อความเข้ามา ได้ข้อความกลับไป (พิมพ์หรือแปลงมาจากเสียงก็ได้)"""
     try:
@@ -161,7 +182,7 @@ def think(text):
 
     # ขั้น 1: เตรียมประโยค ถ้ามีภาษาอังกฤษบวกคำแปลไปด้วย
     question = bank.read_number(text)
-    if re.search("[a-zA-Z]", text):
+    if re.search("[a-zA-Z]", text) or bank.fix_typo(text) != text:
         question += f"\n(แปลว่า: {bank.clean(text)})"
 
     # ขั้น 2: เตรียมบทสนทนา = คำสั่งประจำตัว + ตัวอย่างที่คล้าย + เรื่องที่เพิ่งคุยกัน + ประโยคนี้
@@ -169,6 +190,10 @@ def think(text):
     for e in bank.find_examples(text):
         messages.append({"role": "user", "content": e["text"]})
         messages.append({"role": "assistant", "content": e["do"]})
+    if history:                         # กำลังคุยค้างอยู่ ให้ดูตัวอย่างการคุยต่อเนื่องด้วย
+        for d in bank.find_dialogs(text):
+            messages += [{"role": "user", "content": d["before"]}, {"role": "assistant", "content": d["before_do"]},
+                         {"role": "user", "content": d["text"]}, {"role": "assistant", "content": d["do"]}]
     for old in history[-REMEMBER:]:
         messages += old
     messages.append({"role": "user", "content": question})
@@ -183,13 +208,39 @@ def think(text):
         calls = read_plan(plan)
 
     # ถ้าจะตัดไฟฉุกเฉินแต่ไม่มั่นใจเต็มที่ ให้คิดทวน ถ้าไม่อันตรายจริงให้เลือกคำสั่งใหม่
-    if "emergency_cutoff" in plan and sure < CUT_NOW and not is_danger(text):
+    if "emergency_cutoff" in plan and sure < CUT_NOW and not re.search(SURE_DANGER, text) and not is_danger(text):
         plan = ask_ai(messages, FORM_SAFE)
         calls = read_plan(plan)
         sure = 0                            # เคยสงสัยว่าอันตราย จะสั่งอุปกรณ์อะไรต้องถามก่อนเสมอ
+        feeling = None if re.search(DEVICE_WORDS, bank.clean(text)) else guess_feeling(text)
+        sure = 0
+        if feeling:
+            calls = [feeling]
         if not any(c["tool"] in ("set_load_relay", "set_load_if") for c in calls):
             waiting = {"calls": [{"tool": "emergency_cutoff", "reason": text}], "text": text}
             return "เจ้านายเห็นอะไรอันตรายอยู่ไหมครับ ให้ผมตัดไฟทุกช่องเลยใช่ไหมครับ", looked
+
+    # เขาไม่ได้พูดชื่อของตรงๆ อาจกำลังบ่นอ้อมๆ ให้เดาความรู้สึกมาเทียบ ถ้าได้ไม่ตรงกันใช้ความรู้สึก แต่ต้องถามก่อน
+    elif not re.search(DEVICE_WORDS, bank.clean(text)) and not history and len(calls) == 1 and (
+            calls[0]["tool"] == "set_load_relay" or (calls[0]["tool"] == "talk" and sure < ASK_BELOW and bank.LOOK_UP not in plan)):
+        before = sure
+        feeling = guess_feeling(text)
+        same = feeling and all(calls[0].get(k) == feeling[k] for k in feeling)
+        if feeling and not same and sure >= GUESS_ABOVE:
+            calls = [feeling]
+            sure = min(sure, ASK_BELOW - 0.01)
+        else:
+            sure = before
+
+    # เวลาที่สั่งต้องมาจากคนพูด ถ้า AI ใส่เลขเอง ให้ใช้เวลาของคำสั่งก่อนหน้า (ถ้ามี) แล้วถามก่อน
+    heard = question + json.dumps(history[-REMEMBER:], ensure_ascii=False)
+    for c in calls:
+        if c.get("amount") is not None and "ครึ่ง" not in heard and made_up(f"{c['amount']:g}", heard):
+            c.pop("amount")
+            old = re.findall(r'"amount": ([\d.]+), "unit": "(\w+)"', " ".join(h[1]["content"] for h in history))
+            if old:
+                c["amount"], c["unit"] = float(old[-1][0]), old[-1][1]
+            sure = min(sure, ASK_BELOW - 0.01)
 
     # ขั้น 4: ถ้าจะสั่งอุปกรณ์แต่ AI ไม่ค่อยมั่นใจ ถามก่อน
     # เรื่องอันตรายตัดไฟเลยไม่ต้องถาม
@@ -203,7 +254,25 @@ def think(text):
     else:
         # ขั้น 5: ทำตาม
         known = SYSTEM + question + json.dumps(history[-REMEMBER:], ensure_ascii=False)     # ข้อมูลจริงที่ AI รู้
+        talk = len(calls) == 1 and calls[0]["tool"] == "talk"
+        before = sure
         reply = do_calls(calls, text, known, looked)
+
+        # AI แค่พูดว่าไม่รู้ หรือรับปากลอยๆ ทั้งที่อาจมีเครื่องมือให้ใช้ ให้เลือกเครื่องมือดูอีกที ถ้าจะสั่งอุปกรณ์ต้องถามก่อน
+        if talk and before < ASK_BELOW and (says_done(reply) or re.search(NO_ANSWER, reply)):
+            plan2 = ask_ai(messages, FORM_DO)
+            calls = read_plan(plan2)
+            order = any(c["tool"] in ("set_load_relay", "set_load_if") for c in calls)
+            if (order and re.search(DEVICE_WORDS, bank.clean(text))) or (not order and re.search(ABOUT_POWER, text)):
+                plan = plan2
+                if order:
+                    waiting = {"calls": calls, "text": text}
+                    reply = "เจ้านายหมายถึงให้ผม" + " แล้ว".join(tools.describe(c) for c in calls if "device" in c) + " ใช่ไหมครับ"
+                else:
+                    reply = do_calls(calls, text, known, looked)
+            elif says_done(reply) or re.search("[a-z]+_[a-z]+", reply):
+                reply = "เรื่องนี้ผมไม่แน่ใจครับเจ้านาย ลองบอกอีกแบบได้ไหม"
+            sure = before
 
     history.append([{"role": "user", "content": text}, {"role": "assistant", "content": plan},
                     {"role": "user", "content": "(ผล: " + reply + ")"}])
@@ -235,7 +304,7 @@ def do_calls(calls, text, known, looked):
 def says_done(reply):
     """AI พูดว่าเปิดหรือปิดให้แล้วไหม (ใช้จับตอนที่พูดแต่ไม่ได้ทำ)"""
     for part in reply.split("\n"):
-        found = re.search("(เปิด|ปิด|ตัดไฟ|หยุด).{0,20}(แล้วครับ|เลยครับ|ให้ครับ|ได้ครับ|นะครับ)|ผม(จะ|จะลอง|ขอ)?(เปิด|ปิด).{0,25}ครับ|ผม(จะ|กำลัง)(เช็|ตรวจ)|ให้ผม(เปิด|ปิด).{0,20}(ทันที|เลย)", part)
+        found = re.search("(เปิด|ปิด|ตัดไฟ|หยุด).{0,20}(แล้วครับ|เลยครับ|ให้ครับ|ได้ครับ|นะครับ)|ผม(จะ|จะลอง|ขอ)?(เปิด|ปิด).{0,25}(ครับ|ทันที)|ผม(จะ|กำลัง)(เช็|ตรวจ)|ให้ผม(เปิด|ปิด).{0,20}(ทันที|เลย)", part)
         # คำพวกนี้แปลว่าไม่ได้โม้ เช่น "ไม่เปิดนะครับ" "ถ้าอยากเปิดบอกได้เลยครับ"
         if found and not re.search("ไม่|อยู่|ถ้า|ไหม|บอก|สั่ง|อยาก", part[:found.end()]):
             return True
@@ -300,7 +369,11 @@ def explain(text, result):
     reply = ask_ai([{"role": "system", "content": "คุณคือ J.A.R.V.I.S. เรียกผู้ใช้ว่า เจ้านาย ตอบคำถามจากข้อมูลที่วัดได้เท่านั้น ห้ามเติมเรื่องที่ไม่มีในข้อมูล ตอบสั้นๆ 1-2 ประโยค"},
                     {"role": "user", "content": f"ข้อมูลที่วัดได้: {data}\nคำถาม: {text}"}])
     # แต่งตัวเลข หรือบอกว่าไม่มีอะไรเปิดทั้งที่เปิดอยู่ ไม่ใช้คำตอบ AI
-    if made_up(reply, data + text) or (board.read()["on"] and re.search("ไม่มี.{0,15}เปิด", reply)):
+    # หรือตอบชื่ออุปกรณ์ที่ไม่ได้เปิดอยู่เลยสักตัว
+    names_on = [board.DEVICES[d]["name"] for d in result.get("on", [])]
+    said = [d["name"] for d in board.DEVICES.values() if d["name"] in reply]
+    wrong_name = names_on and said and "กี่" not in text and not set(said) & set(names_on)
+    if made_up(reply, data + text) or wrong_name or (board.read()["on"] and re.search("ไม่มี.{0,15}เปิด", reply)):
         return tools.report(result) if "power" in result else tools.report(result) + "\n" + tools.report(board.read())
     return reply + problems
 

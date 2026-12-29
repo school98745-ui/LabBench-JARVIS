@@ -152,6 +152,10 @@ assert bank.clean("ร้อนนนน") == "ร้อน"
 assert bank.clean("เปิด 10 วินาที") == "เปิด 10 วินาที"
 assert bank.read_number("เปิดพัดลมสิบห้าวินาที") == "เปิดพัดลม15วินาที"
 assert bank.read_number("ห้ามเปิดนาน") == "ห้ามเปิดนาน"
+assert bank.clean("ปืดพัดลท") == "ปิดพัดลม"
+for d in bank.DIALOGS:
+    jarvis.read_plan(d["before_do"]), jarvis.read_plan(d["do"])
+assert all(f["feeling"] in jarvis.FEELING for f in bank.FEELINGS)
 print("ผ่าน: พจนานุกรม")
 
 # เกิดเหตุแล้วต้องอธิบายได้ และตัวเลขต้องตรงกับที่วัดได้
@@ -209,4 +213,13 @@ jarvis.answer("open the door")
 assert not board.locked                         # คิดทวนแล้วไม่น่าอันตราย ถามก่อน ไม่ตัดไฟมั่ว
 jarvis.answer("ใช่")
 assert board.locked
+# AI ใส่เวลาเองที่คนไม่ได้พูด ต้องใช้เวลาของคำสั่งก่อนหน้า และถามก่อน
+board.press_reset()
+jarvis.waiting = None
+ai_sure = 0.9
+jarvis.history[:] = [[{"role": "user", "content": "เปิดพัดลม 9 นาที"},
+                      {"role": "assistant", "content": '[{"tool": "set_load_relay", "device": "fan", "state": "ON", "amount": 9, "unit": "minutes"}]'}]]
+plan = '[{"tool": "set_load_relay", "device": "pump", "state": "ON", "amount": 8, "unit": "minutes"}]'
+assert jarvis.answer("ปั๊มก็เอา เวลาเดิม")[0] == "เจ้านายหมายถึงให้ผมเปิดปั๊มน้ำ 9 นาที ใช่ไหมครับ"
+assert not board.on["pump"]
 print("ผ่าน: ไม่มั่นใจให้ถามก่อน")

@@ -3,6 +3,8 @@
     examples.csv  ประโยคที่คนพูด -> คำสั่งที่ถูก
     notes.csv     ความรู้ไฟฟ้า ESP32 และโต๊ะทดลอง
     words.csv     คำอังกฤษ คำย่อ คำหยาบ -> คำกลาง
+    dialogs.csv   บทสนทนา 2 ประโยคที่ประโยคหลังต้องดูประโยคแรกถึงจะเข้าใจ
+    feelings.csv  ประโยคบ่นอ้อมๆ -> ความรู้สึก เช่น เหงื่อท่วม -> ร้อน
 
 ทุกครั้งที่คนพูด เราหาตัวอย่างที่คล้ายที่สุดในคลัง ส่งไปให้ AI ดูก่อนตอบ
 """
@@ -22,6 +24,8 @@ LOOK_UP = "ขอเปิดความรู้"  # AI ตอบคำนี�
 os.chdir(os.path.dirname(os.path.abspath(__file__)))     # ให้หาไฟล์เจอไม่ว่าจะรันจากโฟลเดอร์ไหน
 EXAMPLES = list(csv.DictReader(open("data/examples.csv", encoding="utf-8-sig")))
 NOTES = list(csv.DictReader(open("data/notes.csv", encoding="utf-8-sig")))
+DIALOGS = list(csv.DictReader(open("data/dialogs.csv", encoding="utf-8-sig")))
+FEELINGS = list(csv.DictReader(open("data/feelings.csv", encoding="utf-8-sig")))
 WORDS = list(csv.DictReader(open("data/words.csv", encoding="utf-8-sig")))
 
 
@@ -38,9 +42,17 @@ def read_number(text):
     return re.sub(NUMBER_WORD, lambda m: str(NUMBERS[m.group(1)]), text)
 
 
+def fix_typo(text):
+    """แก้คำยาวที่พิมพ์ผิด 1 ตัว เช่น "พัดลท" -> "พัดลม" """
+    for word in ["พัดลม", "วินาที", "ชั่วโมง"]:
+        for i in range(len(word)):
+            text = re.sub(word[:i] + "[ก-๙]" + word[i + 1:], word, text)
+    return text
+
+
 def clean(text):
     """แปลงคำอังกฤษ คำย่อ คำสะกดเพี้ยน ให้เป็นคำกลาง เช่น "turn on fan 5 min คับ" -> "เปิด พัดลม 5 นาที ครับ" """
-    text = read_number(text.lower())
+    text = read_number(fix_typo(text.lower()))
     text = re.sub(r"([^0-9])\1{2,}", r"\1", text)       # ร้อนนนน -> ร้อน
     for w in WORDS:
         if w["word"][0].isascii():                      # คำอังกฤษต้องตรงทั้งคำ เช่น on ต้องไม่ไปโดน phone
@@ -81,6 +93,12 @@ def find_examples(text):
         if len(examples) == HOW_MANY:
             break
     return examples[::-1]           # ตัวที่คล้ายที่สุดอยู่ท้าย ใกล้ประโยคจริง
+
+
+def find_dialogs(text):
+    """หยิบบทสนทนาต่อเนื่องที่คล้ายที่สุด 4 บท"""
+    easy = clean(text)
+    return sorted(DIALOGS, key=lambda d: similar(easy, clean(d["text"])), reverse=True)[:4][::-1]
 
 
 def find_notes(text):
