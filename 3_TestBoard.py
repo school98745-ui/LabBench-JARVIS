@@ -229,4 +229,11 @@ jarvis.history.clear()
 plan = '[{"tool": "set_load_relay", "device": "fan", "state": "ON", "amount": 3, "unit": "minutes"}]'
 jarvis.answer("เปิดไฟ 3 นาที")
 assert board.on["light"] and not board.on["fan"]
+# ไม่บอกเวลา ต้องเปิดค้าง แม้ AI จะเติมเวลามาเอง
+board.press_reset()
+jarvis.waiting = None
+jarvis.history.clear()
+plan = '[{"tool": "set_load_relay", "device": "light", "state": "ON", "amount": 5, "unit": "minutes"}]'
+assert "จนกว่าจะสั่งปิด" in jarvis.answer("เปิดไฟ")[0]
+assert board.off_at["light"] == board.NEVER
 print("ผ่าน: ไม่มั่นใจให้ถามก่อน")

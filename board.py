@@ -25,6 +25,7 @@ SILENT_SEC = 10         # กฎ 4
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
+NEVER = float("inf")                    # เวลาปิดของช่องที่เปิดค้างไว้ (ไม่ได้ตั้งเวลา)
 clock = time.time                       # นาฬิกาของบอร์ด
 
 # สถานะของบอร์ด
@@ -80,16 +81,16 @@ def read():
             "on": [d for d in DEVICES if on[d]], "locked": locked}
 
 
-def turn_on(device, sec):
+def turn_on(device, sec=None):
     """เปิด 1 ช่อง คืนค่า OK หรือเหตุผลที่บอร์ดไม่รับ"""
     check_rules()
     if device not in DEVICES:
         return "REJECTED_BY_FIRMWARE: unknown device"
     if locked:                                          # กฎ 3
         return "REJECTED_BY_FIRMWARE: locked"
-    if type(sec) != int or sec < 1 or sec > MAX_SEC:    # กฎ 1
+    if sec is not None and (type(sec) != int or sec < 1 or sec > MAX_SEC):    # กฎ 1
         return "REJECTED_BY_FIRMWARE: duration out of range"
-    off_at[device] = clock() + sec
+    off_at[device] = NEVER if sec is None else clock() + sec
     on[device] = True
     return "OK"
 

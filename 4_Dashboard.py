@@ -123,7 +123,9 @@ def get_state():
     now = board.read()
     devices = []
     for d in board.DEVICES:
-        left = round(board.off_at[d] - board.clock()) if board.on[d] else 0
+        left = 0
+        if board.on[d]:                 # None = เปิดค้าง ไม่ได้ตั้งเวลา
+            left = None if board.off_at[d] == board.NEVER else round(board.off_at[d] - board.clock())
         devices.append({"name": board.DEVICES[d]["name"], "on": board.on[d], "left": left})
     start = time.time() - GRAPH_MIN * 60
     graph = [[round(r[0]), r[1]] for r in power_log.rows if r[0] > start]

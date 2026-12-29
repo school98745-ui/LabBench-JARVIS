@@ -208,6 +208,7 @@ document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
 
 // ---------- ค่าไฟ ----------
 function time_left(sec) {
+  if (sec === null) return "จนกว่าจะสั่งปิด";
   return sec >= 60 ? "ปิดใน " + Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") + " นาที" : "ปิดใน " + sec + " วินาที";
 }
 

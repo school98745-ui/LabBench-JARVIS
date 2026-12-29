@@ -14,7 +14,6 @@ from bank import clean
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
-DEFAULT_SEC = 300       # ถ้าคนไม่บอกเวลา เปิดให้ 5 นาที
 
 # ==================== ตั้งค่า (แก้ไขตรงนี้) ====================
 
@@ -43,7 +42,7 @@ def set_load(args):
         raise ValueError("state ต้องเป็น ON หรือ OFF")      # AI ส่งคำแปลกๆ มา ห้ามเผลอเปิด
 
     # แปลงเวลาเป็นวินาที
-    sec = DEFAULT_SEC
+    sec = None                              # ไม่ได้บอกเวลา = เปิดค้างไว้จนกว่าจะสั่งปิด
     if args.get("amount") is not None:
         unit = {"seconds": 1, "minutes": 60, "hours": 3600}
         sec = int(float(args["amount"]) * unit[args["unit"]])
@@ -54,6 +53,10 @@ def set_load(args):
             return "บอร์ดล็อกอยู่ครับเจ้านาย ต้องกดปุ่มรีเซ็ตบนบอร์ดก่อน"
         if result != "OK":
             return "เปิดนานเท่านั้นไม่ได้ครับเจ้านาย เปิดได้ครั้งละ 1 วินาทีถึง 1 ชั่วโมง"
+    if sec is None:
+        if was_on == devices:
+            return f"{name}เปิดอยู่แล้วครับเจ้านาย เปิดค้างไว้จนกว่าจะสั่งปิด"
+        return f"เปิด{name}แล้วครับเจ้านาย เปิดค้างไว้จนกว่าจะสั่งปิด"
     time_text = f"{sec // 60} นาที" if sec % 60 == 0 else f"{sec} วินาที"
     if was_on == devices:
         return f"{name}เปิดอยู่แล้วครับเจ้านาย ผมตั้งเวลาใหม่เป็น {time_text} ครบเวลาจะปิดเอง"

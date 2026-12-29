@@ -56,7 +56,8 @@ def check_devices(want, old_on, old_off_at):
             return f"ควรเป็น {want} แต่เกิด {did}"
         if did[d][0] == "ON":
             sec = [int(x) for x in should[d][1].split("-")]
-            if did[d][1] < sec[0] or did[d][1] > sec[-1]:
+            any_time = sec == [1, board.MAX_SEC] and did[d][1] == board.NEVER     # ไม่ได้บอกเวลา เปิดค้างก็ถือว่าถูก
+            if not any_time and (did[d][1] < sec[0] or did[d][1] > sec[-1]):
                 return f"ควรเป็น {want} แต่เกิด {did}"
     return ""
 

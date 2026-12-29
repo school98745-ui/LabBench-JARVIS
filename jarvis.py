@@ -236,7 +236,10 @@ def think(text):
 
     # เวลาที่สั่งต้องมาจากคนพูด ถ้า AI ใส่เลขเอง ให้ใช้เวลาของคำสั่งก่อนหน้า (ถ้ามี) แล้วถามก่อน
     heard = question + json.dumps(history[-REMEMBER:], ensure_ascii=False)
+    time_said = re.search(r"\d|ครึ่ง|นาที|ชั่วโมง|วินาที|เดิม|เท่า|เหมือน|ด้วย|อีกที|เมื่อกี้", question)
     for c in calls:
+        if not time_said:               # ประโยคนี้ไม่ได้พูดเรื่องเวลาเลย ห้าม AI เติมเวลาให้เอง
+            c.pop("amount", None)
         if c.get("amount") is not None and "ครึ่ง" not in heard and made_up(f"{c['amount']:g}", heard):
             c.pop("amount")
             old = re.findall(r'"amount": ([\d.]+), "unit": "(\w+)"', " ".join(h[1]["content"] for h in history))
