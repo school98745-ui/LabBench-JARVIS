@@ -50,6 +50,14 @@ print("ผ่าน: กฎของบอร์ด")
 use_tool("set_load_relay", {"device": "light", "state": "ON", "amount": 2, "unit": "minutes"}, [])
 assert board.off_at["light"] == now + 120
 use_tool("set_load_relay", {"device": "all", "state": "OFF"}, [])
+# สั่งปิดของที่ไม่ได้เปิด หรือเปิดของที่เปิดอยู่แล้ว ต้องบอกตามจริง
+fan_on = {"device": "fan", "state": "ON", "amount": 3, "unit": "minutes"}
+fan_off = {"device": "fan", "state": "OFF"}
+assert "ปิดอยู่แล้ว" in use_tool("set_load_relay", dict(fan_off), [])
+assert "ไม่มีอะไรเปิดอยู่" in use_tool("set_load_relay", {"device": "all", "state": "OFF"}, [])
+assert use_tool("set_load_relay", dict(fan_on), []).startswith("เปิดพัดลม 3 นาทีแล้ว")
+assert "เปิดอยู่แล้ว" in use_tool("set_load_relay", dict(fan_on), [])
+assert use_tool("set_load_relay", dict(fan_off), []) == "ปิดพัดลมแล้วครับเจ้านาย"
 assert "ไม่ได้" in use_tool("set_load_relay", {"device": "fan", "state": "ON", "amount": 3, "unit": "hours"}, [])
 assert board.read()["on"] == []
 

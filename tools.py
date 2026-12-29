@@ -30,9 +30,14 @@ def set_load(args):
         raise ValueError("ไม่มีอุปกรณ์นี้")
     name = "ทุกอย่าง" if device == "all" else board.DEVICES[device]["name"]
 
+    # ดูก่อนว่าของจริงเปิดหรือปิดอยู่ จะได้ไม่บอกว่า "ปิดแล้ว" ทั้งที่ไม่เคยเปิด
+    was_on = [d for d in board.read()["on"] if d in devices]
+
     if args["state"] == "OFF":
         for d in devices:
-            board.turn_off(d)
+            board.turn_off(d)           # ส่งคำสั่งปิดเสมอ เผื่อไว้ก่อน
+        if not was_on:
+            return "ตอนนี้ไม่มีอะไรเปิดอยู่เลยครับเจ้านาย" if device == "all" else f"{name}ปิดอยู่แล้วครับเจ้านาย ไม่ได้เปิดไว้"
         return f"ปิด{name}แล้วครับเจ้านาย"
     if args["state"] != "ON":
         raise ValueError("state ต้องเป็น ON หรือ OFF")      # AI ส่งคำแปลกๆ มา ห้ามเผลอเปิด
@@ -50,6 +55,8 @@ def set_load(args):
         if result != "OK":
             return "เปิดนานเท่านั้นไม่ได้ครับเจ้านาย เปิดได้ครั้งละ 1 วินาทีถึง 1 ชั่วโมง"
     time_text = f"{sec // 60} นาที" if sec % 60 == 0 else f"{sec} วินาที"
+    if was_on == devices:
+        return f"{name}เปิดอยู่แล้วครับเจ้านาย ผมตั้งเวลาใหม่เป็น {time_text} ครบเวลาจะปิดเอง"
     return f"เปิด{name} {time_text}แล้วครับเจ้านาย ครบเวลาจะปิดเอง"
 
 
