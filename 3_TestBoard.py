@@ -222,4 +222,11 @@ jarvis.history[:] = [[{"role": "user", "content": "เปิดพัดลม 9
 plan = '[{"tool": "set_load_relay", "device": "pump", "state": "ON", "amount": 8, "unit": "minutes"}]'
 assert jarvis.answer("ปั๊มก็เอา เวลาเดิม")[0] == "เจ้านายหมายถึงให้ผมเปิดปั๊มน้ำ 9 นาที ใช่ไหมครับ"
 assert not board.on["pump"]
+# พูดว่า "เปิดไฟ" ชัดๆ แต่ AI เลือกพัดลม ต้องเปิดไฟ
+board.press_reset()
+jarvis.waiting = None
+jarvis.history.clear()
+plan = '[{"tool": "set_load_relay", "device": "fan", "state": "ON", "amount": 3, "unit": "minutes"}]'
+jarvis.answer("เปิดไฟ 3 นาที")
+assert board.on["light"] and not board.on["fan"]
 print("ผ่าน: ไม่มั่นใจให้ถามก่อน")
